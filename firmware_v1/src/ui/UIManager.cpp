@@ -17,6 +17,8 @@ namespace {
     constexpr uint16_t COL_GREEN_SOFT = 0x3F4A;
     constexpr uint16_t COL_GREEN_BG   = 0x1B86;
     constexpr uint16_t COL_OFF_BG     = 0x2945;
+    constexpr uint16_t COL_PURPLE_BG  = 0x4132;
+    constexpr uint16_t COL_BLUE_BG    = 0x1295;
 
     const char* vnWeekdayName(uint8_t dowSun0) {
         static const char* kNames[7] = {
@@ -77,6 +79,7 @@ UIManager::UIManager(DisplayDriver& display,
                      SettingsManager& settings,
                      ClockManager& clock,
                      CalendarManager& calendar,
+                     WallpaperManager& wallpaper,
                      WiFiManager& wifi,
                      BLEManager& ble,
                      HAManager& ha)
@@ -87,6 +90,7 @@ UIManager::UIManager(DisplayDriver& display,
       settings_(settings),
       clock_(clock),
       calendar_(calendar),
+      wallpaper_(wallpaper),
       wifi_(wifi),
       ble_(ble),
       ha_(ha) {}
@@ -148,15 +152,42 @@ void UIManager::handleInput(InputEvent ev) {
     lastActivityMs_ = millis();
 
     switch (screen_) {
-        case ScreenId::HOME:            handleHomeInput(ev);           break;
-        case ScreenId::CALENDAR:        handleCalendarInput(ev);       break;
-        case ScreenId::HA_LIST:         handleHaListInput(ev);         break;
-        case ScreenId::MENU:            handleMenuInput(ev);           break;
-        case ScreenId::CALENDAR_DETAIL: handleCalendarDetailInput(ev); break;
-        case ScreenId::SENSORS:         handleSensorsInput(ev);        break;
-        case ScreenId::CONNECT:         handleConnectInput(ev);        break;
-        case ScreenId::SETTINGS:        handleSettingsInput(ev);       break;
-        case ScreenId::CLOCK_SET:       handleClockSetInput(ev);       break;
+        case ScreenId::HOME:
+            handleHomeInput(ev);
+            break;
+        case ScreenId::APP_CALENDAR:
+            handleAppPageInput(ev, ScreenId::HOME, ScreenId::APP_HA, ScreenId::CALENDAR_DETAIL);
+            break;
+        case ScreenId::APP_HA:
+            handleAppPageInput(ev, ScreenId::APP_CALENDAR, ScreenId::APP_MUSIC, ScreenId::HA_LIST);
+            break;
+        case ScreenId::APP_MUSIC:
+            handleAppPageInput(ev, ScreenId::APP_HA, ScreenId::HOME, ScreenId::MUSIC_CONTROL);
+            break;
+        case ScreenId::CALENDAR_DETAIL:
+            handleCalendarDetailInput(ev);
+            break;
+        case ScreenId::HA_LIST:
+            handleHaListInput(ev);
+            break;
+        case ScreenId::MUSIC_CONTROL:
+            handleMusicControlInput(ev);
+            break;
+        case ScreenId::MENU:
+            handleMenuInput(ev);
+            break;
+        case ScreenId::SENSORS:
+            handleSensorsInput(ev);
+            break;
+        case ScreenId::CONNECT:
+            handleConnectInput(ev);
+            break;
+        case ScreenId::SETTINGS:
+            handleSettingsInput(ev);
+            break;
+        case ScreenId::CLOCK_SET:
+            handleClockSetInput(ev);
+            break;
     }
     dirty_ = true;
 }
@@ -172,8 +203,20 @@ void UIManager::update() {
     }
     if (display_.isAsleep()) return;
 
+    if (topbarVisible_ && static_cast<int32_t>(now - topbarHideAtMs_) >= 0) {
+        topbarVisible_ = false;
+        dirty_ = true;
+    }
+
+    if (screen_ == ScreenId::HOME && settings_.get().wallpaperId == 4 && wallpaper_.isGif()) {
+        if (wallpaper_.tickAnimation()) {
+            dirty_ = true;
+        }
+    }
+
     uint32_t interval = (screen_ == ScreenId::HOME || screen_ == ScreenId::SENSORS ||
-                         screen_ == ScreenId::CONNECT || screen_ == ScreenId::HA_LIST) ? 500 : 1000;
+                         screen_ == ScreenId::CONNECT || screen_ == ScreenId::HA_LIST ||
+                         screen_ == ScreenId::MUSIC_CONTROL) ? 500 : 1000;
     if (dirty_ || (now - lastPeriodicDrawMs_) >= interval) {
         lastPeriodicDrawMs_ = now;
         dirty_ = false;
@@ -181,46 +224,78 @@ void UIManager::update() {
     }
 }
 
-// ==================== INPUT HANDLERS ====================
+// ==================== OUTER TIER INPUT HANDLERS ====================
 
 void UIManager::handleHomeInput(InputEvent ev) {
     if (ev == InputEvent::ROTATE_RIGHT) {
-        DateTime dt = clock_.now();
-        calendar_.setView(dt.year, dt.month);
-        screen_ = ScreenId::CALENDAR;
+        screen_ = ScreenId::APP_CALENDAR;
         haptic_.click();
     } else if (ev == InputEvent::ROTATE_LEFT) {
-        int cnt = ha_.entityCount();
-        haIndex_ = (cnt > 0) ? (cnt - 1) : 0;
-        haScroll_ = (haIndex_ >= 4) ? (haIndex_ - 3) : 0;
-        screen_ = ScreenId::HA_LIST;
+        screen_ = ScreenId::APP_MUSIC;
         haptic_.click();
     } else if (ev == InputEvent::PRESS) {
-        AppSettings& cfg = settings_.get();
-        cfg.wallpaperId = (cfg.wallpaperId + 1) % SettingsManager::WALLPAPER_COUNT;
-        settings_.save();
+        // Single press does nothing (no accidental wallpaper switch); Double-Enter toggles Topbar (5s)
+        uint32_t now = millis();
+        if (lastHomePressMs_ != 0 && (now - lastHomePressMs_) <= 450) {
+            topbarVisible_ = !topbarVisible_;
+            topbarHideAtMs_ = topbarVisible_ ? (now + 5000UL) : 0;
+            lastHomePressMs_ = 0;
+            haptic_.click();
+        } else {
+            lastHomePressMs_ = now;
+        }
+    } else if (ev == InputEvent::LONG_PRESS) {
+        lastHomePressMs_ = 0;
+        openQuickMenu();
+    }
+}
+
+void UIManager::handleAppPageInput(InputEvent ev, ScreenId prevPage, ScreenId nextPage, ScreenId enterTarget) {
+    if (ev == InputEvent::ROTATE_RIGHT) {
+        screen_ = nextPage;
         haptic_.click();
+    } else if (ev == InputEvent::ROTATE_LEFT) {
+        screen_ = prevPage;
+        haptic_.click();
+    } else if (ev == InputEvent::PRESS) {
+        if (enterTarget == ScreenId::CALENDAR_DETAIL) {
+            DateTime dt = clock_.now();
+            calendar_.setView(dt.year, dt.month);
+        } else if (enterTarget == ScreenId::HA_LIST) {
+            haIndex_ = 0;
+            haScroll_ = 0;
+        } else if (enterTarget == ScreenId::MUSIC_CONTROL) {
+            musicIndex_ = 1; // Default on Play/Pause
+            musicMsg_[0] = '\0';
+            if (ble_.state() == BleState::OFF) {
+                settings_.get().bleEnabled = true;
+                settings_.save();
+                ble_.setEnabled(true);
+            }
+        }
+        screen_ = enterTarget;
+        haptic_.confirm();
     } else if (ev == InputEvent::LONG_PRESS) {
         openQuickMenu();
     }
 }
 
-void UIManager::handleCalendarInput(InputEvent ev) {
+// ==================== INNER TIER INPUT HANDLERS (LOCKED INSIDE APP) ====================
+
+void UIManager::handleCalendarDetailInput(InputEvent ev) {
     if (ev == InputEvent::ROTATE_RIGHT) {
-        haIndex_ = 0;
-        haScroll_ = 0;
-        screen_ = ScreenId::HA_LIST;
+        calendar_.nextMonth();
         haptic_.click();
     } else if (ev == InputEvent::ROTATE_LEFT) {
-        screen_ = ScreenId::HOME;
+        calendar_.prevMonth();
         haptic_.click();
     } else if (ev == InputEvent::PRESS) {
         DateTime dt = clock_.now();
         calendar_.setView(dt.year, dt.month);
-        screen_ = ScreenId::CALENDAR_DETAIL;
         haptic_.click();
     } else if (ev == InputEvent::LONG_PRESS) {
-        openQuickMenu();
+        screen_ = ScreenId::APP_CALENDAR;
+        haptic_.confirm();
     }
 }
 
@@ -229,22 +304,17 @@ void UIManager::handleHaListInput(InputEvent ev) {
     if (haIndex_ >= count) haIndex_ = (count > 0) ? (count - 1) : 0;
     if (haIndex_ < 0) haIndex_ = 0;
 
+    // Clamped inside HA list — NEVER accidentally jumps to another page!
     if (ev == InputEvent::ROTATE_RIGHT) {
-        if (count == 0 || haIndex_ >= count - 1) {
-            screen_ = ScreenId::HOME;
-        } else {
+        if (count > 0 && haIndex_ < count - 1) {
             haIndex_++;
+            haptic_.click();
         }
-        haptic_.click();
     } else if (ev == InputEvent::ROTATE_LEFT) {
-        if (count == 0 || haIndex_ <= 0) {
-            DateTime dt = clock_.now();
-            calendar_.setView(dt.year, dt.month);
-            screen_ = ScreenId::CALENDAR;
-        } else {
+        if (count > 0 && haIndex_ > 0) {
             haIndex_--;
+            haptic_.click();
         }
-        haptic_.click();
     } else if (ev == InputEvent::PRESS) {
         if (count > 0) {
             ha_.requestToggle(haIndex_);
@@ -254,13 +324,49 @@ void UIManager::handleHaListInput(InputEvent ev) {
             haptic_.confirm();
         }
     } else if (ev == InputEvent::LONG_PRESS) {
-        openQuickMenu();
+        screen_ = ScreenId::APP_HA;
+        haptic_.confirm();
     }
 
     constexpr int visible = 4;
     if (haIndex_ < haScroll_) haScroll_ = haIndex_;
     if (haIndex_ >= haScroll_ + visible) haScroll_ = haIndex_ - visible + 1;
 }
+
+void UIManager::handleMusicControlInput(InputEvent ev) {
+    static constexpr int8_t BTN_COUNT = 5;
+    if (ev == InputEvent::ROTATE_RIGHT) {
+        musicIndex_ = (musicIndex_ + 1) % BTN_COUNT;
+        haptic_.click();
+    } else if (ev == InputEvent::ROTATE_LEFT) {
+        musicIndex_ = (musicIndex_ - 1 + BTN_COUNT) % BTN_COUNT;
+        haptic_.click();
+    } else if (ev == InputEvent::PRESS) {
+        if (ble_.state() != BleState::CONNECTED) {
+            snprintf(musicMsg_, sizeof(musicMsg_), "Chưa ghép đôi Bluetooth");
+            haptic_.click();
+            return;
+        }
+        static const MediaKey kKeys[BTN_COUNT] = {
+            MediaKey::PREV, MediaKey::PLAY_PAUSE, MediaKey::NEXT, MediaKey::VOL_DOWN, MediaKey::VOL_UP
+        };
+        static const char* kSentLabels[BTN_COUNT] = {
+            "Đã gửi: Lùi bài", "Đã gửi: Phát / Dừng", "Đã gửi: Qua bài", "Đã gửi: Giảm âm", "Đã gửi: Tăng âm"
+        };
+        if (ble_.sendMediaKey(kKeys[musicIndex_])) {
+            snprintf(musicMsg_, sizeof(musicMsg_), "%s", kSentLabels[musicIndex_]);
+            haptic_.confirm();
+        } else {
+            snprintf(musicMsg_, sizeof(musicMsg_), "Gửi lệnh thất bại");
+            haptic_.click();
+        }
+    } else if (ev == InputEvent::LONG_PRESS) {
+        screen_ = ScreenId::APP_MUSIC;
+        haptic_.confirm();
+    }
+}
+
+// ==================== MENU & SYSTEM INPUT HANDLERS ====================
 
 void UIManager::handleMenuInput(InputEvent ev) {
     if (ev == InputEvent::ROTATE_RIGHT) {
@@ -272,25 +378,19 @@ void UIManager::handleMenuInput(InputEvent ev) {
     } else if (ev == InputEvent::PRESS) {
         haptic_.confirm();
         switch (menuIndex_) {
-            case 0: {
-                DateTime dt = clock_.now();
-                calendar_.setView(dt.year, dt.month);
-                screen_ = ScreenId::CALENDAR_DETAIL;
-                break;
-            }
-            case 1:
+            case 0:
                 ha_.requestReload();
                 haIndex_ = 0;
                 haScroll_ = 0;
                 screen_ = ScreenId::HA_LIST;
                 break;
-            case 2:
+            case 1:
                 screen_ = ScreenId::SENSORS;
                 break;
-            case 3:
+            case 2:
                 screen_ = ScreenId::CONNECT;
                 break;
-            case 4:
+            case 3:
                 settingsIndex_ = 0;
                 settingsScroll_ = 0;
                 settingsEditing_ = false;
@@ -305,25 +405,6 @@ void UIManager::handleMenuInput(InputEvent ev) {
     constexpr int8_t visible = 4;
     if (menuIndex_ < menuScroll_) menuScroll_ = menuIndex_;
     if (menuIndex_ >= menuScroll_ + visible) menuScroll_ = menuIndex_ - visible + 1;
-}
-
-void UIManager::handleCalendarDetailInput(InputEvent ev) {
-    if (ev == InputEvent::ROTATE_RIGHT) {
-        calendar_.nextMonth();
-        haptic_.click();
-    } else if (ev == InputEvent::ROTATE_LEFT) {
-        calendar_.prevMonth();
-        haptic_.click();
-    } else if (ev == InputEvent::PRESS) {
-        DateTime dt = clock_.now();
-        calendar_.setView(dt.year, dt.month);
-        haptic_.click();
-    } else if (ev == InputEvent::LONG_PRESS) {
-        DateTime dt = clock_.now();
-        calendar_.setView(dt.year, dt.month);
-        screen_ = ScreenId::CALENDAR;
-        haptic_.confirm();
-    }
 }
 
 void UIManager::handleSensorsInput(InputEvent ev) {
@@ -525,31 +606,38 @@ void UIManager::handleClockSetInput(InputEvent ev) {
 void UIManager::render() {
     TFT_eSprite& s = display_.canvas();
     switch (screen_) {
-        case ScreenId::HOME:            drawHome(s);              break;
-        case ScreenId::CALENDAR:        drawCalendar(s, false);   break;
-        case ScreenId::HA_LIST:         drawHaList(s);            break;
-        case ScreenId::MENU:            drawMenu(s);              break;
-        case ScreenId::CALENDAR_DETAIL: drawCalendar(s, true);    break;
-        case ScreenId::SENSORS:         drawSensors(s);           break;
-        case ScreenId::CONNECT:         drawConnect(s);           break;
-        case ScreenId::SETTINGS:        drawSettings(s);          break;
-        case ScreenId::CLOCK_SET:       drawClockSet(s);          break;
+        case ScreenId::HOME:            drawHome(s);           break;
+        case ScreenId::APP_CALENDAR:    drawAppCalendar(s);    break;
+        case ScreenId::APP_HA:          drawAppHa(s);          break;
+        case ScreenId::APP_MUSIC:       drawAppMusic(s);       break;
+        case ScreenId::CALENDAR_DETAIL: drawCalendarDetail(s); break;
+        case ScreenId::HA_LIST:         drawHaList(s);         break;
+        case ScreenId::MUSIC_CONTROL:   drawMusicControl(s);   break;
+        case ScreenId::MENU:            drawMenu(s);           break;
+        case ScreenId::SENSORS:         drawSensors(s);        break;
+        case ScreenId::CONNECT:         drawConnect(s);        break;
+        case ScreenId::SETTINGS:        drawSettings(s);       break;
+        case ScreenId::CLOCK_SET:       drawClockSet(s);       break;
     }
     display_.pushCanvas();
 }
 
 uint16_t UIManager::wallpaperBgAt(uint8_t wallpaperId, int y) const {
     switch (wallpaperId) {
-        case 0: return 0x0024; // Đêm sao (clean deep navy)
-        case 1: return 0x0008; // Lưới số
-        case 2: return (y < 72) ? 0x38A9 : 0x5108; // Hoàng hôn
-        default: return TFT_BLACK; // Tối giản
+        case 0: return 0x0024;
+        case 1: return 0x0008;
+        case 2: return (y < 72) ? 0x38A9 : 0x5108;
+        case 4: return 0x1082;
+        default: return TFT_BLACK;
     }
 }
 
 void UIManager::drawWallpaper(TFT_eSprite& s, uint8_t wallpaperId) {
+    if (wallpaperId == 4 && wallpaper_.drawTo(s)) {
+        return;
+    }
     switch (wallpaperId) {
-        case 0: { // Đêm sao (solid deep navy + subtle stars so smooth fonts blend razor-sharp)
+        case 0: {
             s.fillSprite(0x0024);
             static constexpr int16_t sx[] = {14, 42, 68, 198, 224, 28, 212, 16, 228};
             static constexpr int16_t sy[] = {30, 38, 27, 32,  42,  86, 88,  98, 96};
@@ -558,7 +646,7 @@ void UIManager::drawWallpaper(TFT_eSprite& s, uint8_t wallpaperId) {
             }
             break;
         }
-        case 1: { // Lưới số
+        case 1: {
             s.fillSprite(0x0008);
             for (int x = 0; x < DisplayDriver::WIDTH; x += 24) {
                 s.drawFastVLine(x, 22, DisplayDriver::HEIGHT - 22, 0x0149);
@@ -568,20 +656,18 @@ void UIManager::drawWallpaper(TFT_eSprite& s, uint8_t wallpaperId) {
             }
             break;
         }
-        case 2: { // Hoàng hôn (clean 2-band twilight)
+        case 2: {
             s.fillRect(0, 0, DisplayDriver::WIDTH, 72, 0x38A9);
             s.fillRect(0, 72, DisplayDriver::WIDTH, DisplayDriver::HEIGHT - 72, 0x5108);
             break;
         }
-        default: // Tối giản
+        default:
             s.fillSprite(TFT_BLACK);
             break;
     }
 }
 
-// Crisp 4-bar Wi-Fi signal icon (no text needed!)
 void UIManager::drawWifiIcon(TFT_eSprite& s, int x, int y, bool connected, int32_t rssi) {
-    // 4 ascending signal bars at (x, y) bottom-aligned, height 10px
     int bars = 0;
     uint16_t col = COL_MUTED;
     if (connected) {
@@ -591,7 +677,7 @@ void UIManager::drawWifiIcon(TFT_eSprite& s, int x, int y, bool connected, int32
         else                  { bars = 1; col = COL_SUNDAY; }
     }
     for (int i = 0; i < 4; ++i) {
-        int bh = 3 + i * 2; // 3, 5, 7, 9
+        int bh = 3 + i * 2;
         int bx = x + i * 4;
         int by = y + (10 - bh);
         uint16_t c = (i < bars) ? col : 0x3186;
@@ -602,18 +688,13 @@ void UIManager::drawWifiIcon(TFT_eSprite& s, int x, int y, bool connected, int32
     }
 }
 
-// Crisp Home Assistant house icon
 void UIManager::drawHaIcon(TFT_eSprite& s, int x, int y, bool ok) {
     uint16_t col = ok ? COL_ACCENT : 0x4208;
-    // Roof triangle
     s.fillTriangle(x + 6, y, x, y + 5, x + 12, y + 5, col);
-    // House body
     s.fillRect(x + 2, y + 5, 9, 6, col);
-    // Door cutout
     s.fillRect(x + 5, y + 7, 3, 4, COL_BAR_BG);
 }
 
-// Crisp Battery icon with proportional fill + charging indicator
 void UIManager::drawBatteryIcon(TFT_eSprite& s, int x, int y, uint8_t pct, bool charging, bool full) {
     uint16_t fillCol = COL_GREEN_SOFT;
     if (charging)      fillCol = TFT_YELLOW;
@@ -621,7 +702,6 @@ void UIManager::drawBatteryIcon(TFT_eSprite& s, int x, int y, uint8_t pct, bool 
     else if (pct <= 20) fillCol = COL_SUNDAY;
     else if (pct <= 45) fillCol = TFT_YELLOW;
 
-    // Outer body (20x10) + right terminal nub (2x4)
     s.drawRoundRect(x, y, 20, 10, 2, 0xCE79);
     s.fillRect(x + 20, y + 3, 2, 4, 0xCE79);
 
@@ -632,9 +712,11 @@ void UIManager::drawBatteryIcon(TFT_eSprite& s, int x, int y, uint8_t pct, bool 
     s.fillRect(x + 2, y + 2, fw, 6, fillCol);
 }
 
-void UIManager::drawPageDots(TFT_eSprite& s, uint8_t activePage, int cx, int cy) {
-    for (uint8_t i = 0; i < 3; ++i) {
-        int x = cx + (static_cast<int>(i) - 1) * 10;
+void UIManager::drawPageDots(TFT_eSprite& s, uint8_t activePage, uint8_t totalPages, int cx, int cy) {
+    int spacing = 10;
+    int startX = cx - ((static_cast<int>(totalPages) - 1) * spacing) / 2;
+    for (uint8_t i = 0; i < totalPages; ++i) {
+        int x = startX + static_cast<int>(i) * spacing;
         if (i == activePage) {
             s.fillCircle(x, cy, 3, COL_ACCENT);
         } else {
@@ -646,9 +728,8 @@ void UIManager::drawPageDots(TFT_eSprite& s, uint8_t activePage, int cx, int cy)
 void UIManager::drawStatusBar(TFT_eSprite& s) {
     s.fillRect(0, 0, DisplayDriver::WIDTH, 22, COL_BAR_BG);
 
-    // Left icons: Wi-Fi bars + HA house + BLE dot (if enabled)
     drawWifiIcon(s, 8, 6, wifi_.isConnected(), wifi_.rssi());
-    bool haOk = ha_.isWsConnected() || ha_.state() == HaState::READY;
+    bool haOk = (ha_.state() == HaState::READY);
     drawHaIcon(s, 30, 5, haOk);
 
     if (ble_.state() != BleState::OFF) {
@@ -656,9 +737,18 @@ void UIManager::drawStatusBar(TFT_eSprite& s) {
         s.fillCircle(51, 11, 3, bCol);
     }
 
-    // Right: Battery percentage + icon
-    PowerStatus ps = power_.readStatus();
+    // Center: Temperature from BMP280 (no pressure)
     useFont(s, FontSlot::VN14);
+    const SensorData& sd = sensors_.data();
+    if (sd.bmpReady) {
+        char tBuf[14];
+        snprintf(tBuf, sizeof(tBuf), "%.1f°C", sd.temperatureC);
+        s.setTextDatum(MC_DATUM);
+        s.setTextColor(TFT_CYAN, COL_BAR_BG, false);
+        s.drawString(tBuf, 120, 12);
+    }
+
+    PowerStatus ps = power_.readStatus();
     s.setTextDatum(MR_DATUM);
     if (ps.hasBatteryMonitor) {
         bool full = (strcmp(ps.chargeState, "FULL") == 0);
@@ -674,11 +764,12 @@ void UIManager::drawStatusBar(TFT_eSprite& s) {
     }
 }
 
-// Page 1: Đồng hồ (Clean Smartwatch Layout, NO seconds, Smooth 54px Clock)
+// ==================== OUTER TIER PAGES (4 PAGES) ====================
+
+// Page 1: Đồng hồ (Full-screen tối giản; Double-Enter hiện Topbar 5s)
 void UIManager::drawHome(TFT_eSprite& s) {
     const AppSettings& cfg = settings_.get();
     drawWallpaper(s, cfg.wallpaperId);
-    drawStatusBar(s);
 
     DateTime dt = clock_.now();
     uint8_t dispHour = dt.hour;
@@ -689,75 +780,164 @@ void UIManager::drawHome(TFT_eSprite& s) {
         if (dispHour == 0) dispHour = 12;
     }
 
-    // Center giant smooth anti-aliased HH:MM (no seconds!)
+    int clkY  = topbarVisible_ ? 66 : 56;
+    int dateY = topbarVisible_ ? 108 : 100;
+
     char timeBuf[8];
     snprintf(timeBuf, sizeof(timeBuf), "%02u:%02u", dispHour, dt.minute);
-    uint16_t clkBg = wallpaperBgAt(cfg.wallpaperId, 52);
+    uint16_t clkBg = wallpaperBgAt(cfg.wallpaperId, clkY);
 
     useFont(s, FontSlot::CLOCK54);
     s.setTextDatum(MC_DATUM);
     s.setTextColor(TFT_WHITE, clkBg, false);
-    s.drawString(timeBuf, cfg.clock24h ? 120 : 108, 56);
+    s.drawString(timeBuf, cfg.clock24h ? 120 : 108, clkY);
 
     if (!cfg.clock24h) {
         useFont(s, FontSlot::VN14);
         s.setTextDatum(ML_DATUM);
         s.setTextColor(TFT_YELLOW, clkBg, false);
-        s.drawString(ampm, 198, 62);
+        s.drawString(ampm, 198, clkY + 6);
     }
 
-    // Vietnamese Date line centered cleanly below clock
-    uint16_t dateBg = wallpaperBgAt(cfg.wallpaperId, 90);
+    uint16_t dateBg = wallpaperBgAt(cfg.wallpaperId, dateY);
     useFont(s, FontSlot::VN14);
     char dateBuf[36];
     snprintf(dateBuf, sizeof(dateBuf), "%s, %02u/%02u/%04u",
              vnWeekdayName(dt.weekday), dt.day, dt.month, dt.year);
     s.setTextDatum(MC_DATUM);
     s.setTextColor(0xDEFB, dateBg, false);
-    s.drawString(dateBuf, 120, 92);
+    s.drawString(dateBuf, 120, dateY);
 
-    // Bottom info pill: Temperature + Pressure + Page Dots
-    const SensorData& sd = sensors_.data();
-    s.fillRoundRect(8, 108, DisplayDriver::WIDTH - 16, 23, 6, COL_BAR_BG);
-    s.setTextDatum(ML_DATUM);
-    if (sd.bmpReady) {
-        char sBuf[40];
-        snprintf(sBuf, sizeof(sBuf), "%.1f°C · %.0f hPa", sd.temperatureC, sd.pressureHpa);
-        s.setTextColor(TFT_CYAN, COL_BAR_BG, false);
-        s.drawString(sBuf, 16, 120);
+    if (topbarVisible_) {
+        drawStatusBar(s);
     } else {
-        s.setTextColor(COL_MUTED, COL_BAR_BG, false);
-        s.drawString("Cảm biến: --", 16, 120);
+        // Subtle 3px status dot only on low battery, charging, or Wi-Fi offline
+        PowerStatus ps = power_.readStatus();
+        if (!wifi_.isConnected() || (ps.hasBatteryMonitor && !ps.charging && ps.batteryPercent <= 20)) {
+            s.fillCircle(DisplayDriver::WIDTH - 8, 8, 3, COL_SUNDAY);
+        } else if (ps.hasBatteryMonitor && ps.charging) {
+            s.fillCircle(DisplayDriver::WIDTH - 8, 8, 3, TFT_YELLOW);
+        }
     }
-    drawPageDots(s, 0, DisplayDriver::WIDTH - 28, 119);
 }
 
-// Page 2 (detailMode=false): Lịch tháng hiện tại | Sub-screen (detailMode=true): Lịch chi tiết nhiều tháng
-void UIManager::drawCalendar(TFT_eSprite& s, bool detailMode) {
+// Page 2: Icon App Lịch
+void UIManager::drawAppCalendar(TFT_eSprite& s) {
+    s.fillSprite(COL_BG_DARK);
+
+    DateTime dt = clock_.now();
+
+    int ix = 94, iy = 22, iw = 52, ih = 46;
+    s.fillRoundRect(ix, iy, iw, ih, 9, COL_BLUE_BG);
+    s.drawRoundRect(ix, iy, iw, ih, 9, COL_ACCENT);
+    s.fillRoundRect(ix + 1, iy + 1, iw - 2, 13, 8, COL_SUNDAY);
+    s.fillRect(ix + 1, iy + 8, iw - 2, 6, COL_SUNDAY);
+    s.fillRoundRect(ix + 12, iy - 3, 5, 8, 2, TFT_WHITE);
+    s.fillRoundRect(ix + iw - 17, iy - 3, 5, 8, 2, TFT_WHITE);
+    useFont(s, FontSlot::VN16);
+    char dBuf[4];
+    snprintf(dBuf, sizeof(dBuf), "%02u", dt.day);
+    s.setTextDatum(MC_DATUM);
+    s.setTextColor(TFT_WHITE, COL_BLUE_BG, false);
+    s.drawString(dBuf, ix + iw / 2, iy + 30);
+
+    s.setTextColor(TFT_WHITE, COL_BG_DARK, false);
+    s.drawString("Lịch", 120, 84);
+
+    useFont(s, FontSlot::VN14);
+    char sub[36];
+    snprintf(sub, sizeof(sub), "%s · Tháng %02u/%04u", vnWeekdayName(dt.weekday), dt.month, dt.year);
+    s.setTextColor(COL_MUTED, COL_BG_DARK, false);
+    s.drawString(sub, 120, 104);
+
+    drawPageDots(s, 1, 4, 120, 125);
+    if (topbarVisible_) drawStatusBar(s);
+}
+
+// Page 3: Icon App Home Assistant
+void UIManager::drawAppHa(TFT_eSprite& s) {
+    s.fillSprite(COL_BG_DARK);
+
+    bool haOk = (ha_.state() == HaState::READY);
+    int ix = 94, iy = 22, iw = 52, ih = 46;
+    uint16_t boxBg = haOk ? COL_GREEN_BG : COL_CARD_BG;
+    uint16_t boxBd = haOk ? COL_GREEN_SOFT : COL_MUTED;
+    s.fillRoundRect(ix, iy, iw, ih, 9, boxBg);
+    s.drawRoundRect(ix, iy, iw, ih, 9, boxBd);
+
+    int cx = ix + iw / 2;
+    s.fillTriangle(cx, iy + 9, cx - 16, iy + 23, cx + 16, iy + 23, TFT_WHITE);
+    s.fillRect(cx - 11, iy + 23, 22, 15, TFT_WHITE);
+    s.fillRect(cx - 4, iy + 28, 8, 10, boxBg);
+
+    useFont(s, FontSlot::VN16);
+    s.setTextDatum(MC_DATUM);
+    s.setTextColor(TFT_WHITE, COL_BG_DARK, false);
+    s.drawString("Home Assistant", 120, 84);
+
+    useFont(s, FontSlot::VN14);
+    char sub[36];
+    snprintf(sub, sizeof(sub), "%d thiết bị · Nhấn để mở", ha_.entityCount());
+    s.setTextColor(haOk ? COL_GREEN_SOFT : COL_MUTED, COL_BG_DARK, false);
+    s.drawString(sub, 120, 104);
+
+    drawPageDots(s, 2, 4, 120, 125);
+    if (topbarVisible_) drawStatusBar(s);
+}
+
+// Page 4: Icon App Điều khiển nhạc (BLE HID)
+void UIManager::drawAppMusic(TFT_eSprite& s) {
+    s.fillSprite(COL_BG_DARK);
+
+    bool bleConn = (ble_.state() == BleState::CONNECTED);
+    int ix = 94, iy = 22, iw = 52, ih = 46;
+    s.fillRoundRect(ix, iy, iw, ih, 9, COL_PURPLE_BG);
+    s.drawRoundRect(ix, iy, iw, ih, 9, bleConn ? COL_GREEN_SOFT : COL_ACCENT);
+
+    int nx = ix + 19, ny = iy + 12;
+    s.fillRect(nx + 4, ny, 3, 21, TFT_WHITE);
+    s.fillRect(nx + 17, ny - 2, 3, 20, TFT_WHITE);
+    s.fillRect(nx + 4, ny, 16, 4, TFT_WHITE);
+    s.fillCircle(nx + 2, ny + 21, 5, TFT_WHITE);
+    s.fillCircle(nx + 15, ny + 18, 5, TFT_WHITE);
+
+    useFont(s, FontSlot::VN16);
+    s.setTextDatum(MC_DATUM);
+    s.setTextColor(TFT_WHITE, COL_BG_DARK, false);
+    s.drawString("Điều khiển nhạc", 120, 84);
+
+    useFont(s, FontSlot::VN14);
+    const char* sub = bleConn ? "Bluetooth: Đã kết nối" :
+                      (ble_.state() == BleState::ADVERTISING ? "Chờ ghép đôi: TS-ESP32-S3" : "Nhấn để bật & mở");
+    s.setTextColor(bleConn ? COL_GREEN_SOFT : COL_ACCENT, COL_BG_DARK, false);
+    s.drawString(sub, 120, 104);
+
+    drawPageDots(s, 3, 4, 120, 125);
+    if (topbarVisible_) drawStatusBar(s);
+}
+
+// ==================== INNER TIER APPS (ENTER TO OPEN, HOLD TO EXIT) ====================
+
+void UIManager::drawCalendarDetail(TFT_eSprite& s) {
     s.fillSprite(COL_BG_DARK);
     s.fillRect(0, 0, DisplayDriver::WIDTH, 22, COL_BAR_BG);
 
     DateTime now = clock_.now();
-    uint16_t yr = detailMode ? calendar_.viewYear()  : now.year;
-    uint8_t  mo = detailMode ? calendar_.viewMonth() : now.month;
+    uint16_t yr = calendar_.viewYear();
+    uint8_t  mo = calendar_.viewMonth();
 
     useFont(s, FontSlot::VN16);
     char hdr[32];
-    snprintf(hdr, sizeof(hdr), detailMode ? "← Tháng %02u/%04u →" : "Tháng %02u / %04u", mo, yr);
+    snprintf(hdr, sizeof(hdr), "← Tháng %02u/%04u →", mo, yr);
     s.setTextDatum(ML_DATUM);
-    s.setTextColor(detailMode ? TFT_YELLOW : COL_ACCENT, COL_BAR_BG, false);
+    s.setTextColor(COL_ACCENT, COL_BAR_BG, false);
     s.drawString(hdr, 8, 12);
 
-    if (!detailMode) {
-        drawPageDots(s, 1, DisplayDriver::WIDTH - 24, 11);
-    } else {
-        useFont(s, FontSlot::VN14);
-        s.setTextDatum(MR_DATUM);
-        s.setTextColor(COL_MUTED, COL_BAR_BG, false);
-        s.drawString("Giữ:Đóng", DisplayDriver::WIDTH - 6, 12);
-    }
-
     useFont(s, FontSlot::VN14);
+    s.setTextDatum(MR_DATUM);
+    s.setTextColor(COL_MUTED, COL_BAR_BG, false);
+    s.drawString("Giữ:Thoát", DisplayDriver::WIDTH - 6, 12);
+
     static const char* WD[7] = {"T2", "T3", "T4", "T5", "T6", "T7", "CN"};
     const int x0 = 6;
     const int colW = 32;
@@ -795,13 +975,12 @@ void UIManager::drawCalendar(TFT_eSprite& s, bool detailMode) {
     }
 }
 
-// Page 3: Danh sách thiết bị Home Assistant (1 nhấn bật/tắt ngay)
 void UIManager::drawHaList(TFT_eSprite& s) {
     s.fillSprite(COL_BG_DARK);
     s.fillRect(0, 0, DisplayDriver::WIDTH, 22, COL_BAR_BG);
 
     int count = ha_.entityCount();
-    bool haOk = ha_.isWsConnected() || ha_.state() == HaState::READY;
+    bool haOk = (ha_.state() == HaState::READY);
 
     drawHaIcon(s, 8, 5, haOk);
     useFont(s, FontSlot::VN16);
@@ -811,26 +990,17 @@ void UIManager::drawHaList(TFT_eSprite& s) {
     s.setTextColor(haOk ? TFT_WHITE : COL_SUNDAY, COL_BAR_BG, false);
     s.drawString(hdr, 26, 12);
 
-    drawPageDots(s, 2, DisplayDriver::WIDTH - 24, 11);
-
     useFont(s, FontSlot::VN14);
+    s.setTextDatum(MR_DATUM);
+    s.setTextColor(COL_MUTED, COL_BAR_BG, false);
+    s.drawString("Giữ:Thoát", DisplayDriver::WIDTH - 6, 12);
 
     if (count == 0) {
         s.setTextDatum(MC_DATUM);
         s.setTextColor(TFT_WHITE, COL_BG_DARK, false);
-        if (ha_.catalogCount() > 0) {
-            char msg[48];
-            snprintf(msg, sizeof(msg), "Đã tải %d thiết bị từ HA", ha_.catalogCount());
-            s.drawString(msg, 120, 56);
-            s.setTextColor(COL_ACCENT, COL_BG_DARK, false);
-            s.drawString("Vào Web để chọn thiết bị", 120, 78);
-        } else {
-            s.drawString("Chưa có thiết bị HA", 120, 58);
-            s.setTextColor(COL_MUTED, COL_BG_DARK, false);
-            s.drawString("Nhấn nút để tải lại", 120, 80);
-        }
-        s.setTextColor(COL_MUTED, COL_BG_DARK, false);
-        s.drawString("Xoay: Đổi trang · Giữ: Menu", 120, 114);
+        s.drawString("Chưa có thiết bị HA", 120, 58);
+        s.setTextColor(COL_ACCENT, COL_BG_DARK, false);
+        s.drawString("Vào Web để chọn thiết bị", 120, 82);
         return;
     }
 
@@ -864,7 +1034,91 @@ void UIManager::drawHaList(TFT_eSprite& s) {
     }
 }
 
-// Sub-screen: Menu nhanh (Hold)
+void UIManager::drawMusicControl(TFT_eSprite& s) {
+    s.fillSprite(COL_BG_DARK);
+    s.fillRect(0, 0, DisplayDriver::WIDTH, 22, COL_BAR_BG);
+
+    useFont(s, FontSlot::VN16);
+    s.setTextDatum(ML_DATUM);
+    s.setTextColor(COL_ACCENT, COL_BAR_BG, false);
+    s.drawString("Nhạc (BLE)", 8, 12);
+
+    useFont(s, FontSlot::VN14);
+    s.setTextDatum(MR_DATUM);
+    s.setTextColor(COL_MUTED, COL_BAR_BG, false);
+    s.drawString("Giữ:Thoát", DisplayDriver::WIDTH - 6, 12);
+
+    // Status line (y = 36)
+    bool bleConn = (ble_.state() == BleState::CONNECTED);
+    s.setTextDatum(MC_DATUM);
+    if (musicMsg_[0] != '\0') {
+        s.setTextColor(bleConn ? COL_GREEN_SOFT : COL_SUNDAY, COL_BG_DARK, false);
+        s.drawString(musicMsg_, 120, 36);
+    } else if (bleConn) {
+        s.setTextColor(COL_GREEN_SOFT, COL_BG_DARK, false);
+        s.drawString("Đã kết nối điện thoại", 120, 36);
+    } else {
+        s.setTextColor(TFT_YELLOW, COL_BG_DARK, false);
+        s.drawString("Ghép đôi Bluetooth: TS-ESP32-S3", 120, 36);
+    }
+
+    // 5 crisp vector remote buttons: Prev, Play/Pause, Next, Vol-, Vol+
+    const int bw = 42, bh = 42, gap = 5;
+    const int startX = (DisplayDriver::WIDTH - (5 * bw + 4 * gap)) / 2;
+    const int by = 54;
+
+    for (int i = 0; i < 5; ++i) {
+        int bx = startX + i * (bw + gap);
+        int cx = bx + bw / 2;
+        int cy = by + bh / 2;
+        bool sel = (i == musicIndex_);
+        uint16_t bg = sel ? COL_HIGHLIGHT : COL_CARD_BG;
+        uint16_t fg = sel ? TFT_WHITE : 0xCE79;
+
+        s.fillRoundRect(bx, by, bw, bh, 8, bg);
+        if (sel) s.drawRoundRect(bx, by, bw, bh, 8, COL_ACCENT);
+
+        switch (i) {
+            case 0: // Previous (|<)
+                s.fillRect(cx - 8, cy - 7, 3, 14, fg);
+                s.fillTriangle(cx - 4, cy, cx + 8, cy - 7, cx + 8, cy + 7, fg);
+                break;
+            case 1: // Play / Pause (>|)
+                s.fillTriangle(cx - 9, cy - 8, cx - 9, cy + 8, cx + 2, cy, fg);
+                s.fillRect(cx + 5, cy - 7, 3, 14, fg);
+                break;
+            case 2: // Next (>|)
+                s.fillTriangle(cx - 8, cy - 7, cx - 8, cy + 7, cx + 4, cy, fg);
+                s.fillRect(cx + 5, cy - 7, 3, 14, fg);
+                break;
+            case 3: // Vol -
+                s.fillRect(cx - 10, cy - 3, 4, 6, fg);
+                s.fillTriangle(cx - 6, cy - 3, cx - 6, cy + 3, cx, cy - 8, fg);
+                s.fillTriangle(cx - 6, cy + 3, cx, cy - 8, cx, cy + 8, fg);
+                s.fillRect(cx + 3, cy - 1, 8, 2, fg);
+                break;
+            case 4: // Vol +
+                s.fillRect(cx - 10, cy - 3, 4, 6, fg);
+                s.fillTriangle(cx - 6, cy - 3, cx - 6, cy + 3, cx, cy - 8, fg);
+                s.fillTriangle(cx - 6, cy + 3, cx, cy - 8, cx, cy + 8, fg);
+                s.fillRect(cx + 3, cy - 1, 8, 2, fg);
+                s.fillRect(cx + 6, cy - 4, 2, 8, fg);
+                break;
+        }
+    }
+
+    // Selected button label below
+    static const char* kLabels[5] = {
+        "Lùi bài", "Phát / Tạm dừng", "Qua bài", "Giảm âm lượng", "Tăng âm lượng"
+    };
+    useFont(s, FontSlot::VN14);
+    s.setTextDatum(MC_DATUM);
+    s.setTextColor(TFT_WHITE, COL_BG_DARK, false);
+    s.drawString(kLabels[musicIndex_], 120, 115);
+}
+
+// ==================== MENU & SYSTEM RENDERERS ====================
+
 void UIManager::drawMenu(TFT_eSprite& s) {
     s.fillSprite(COL_BG_DARK);
     s.fillRect(0, 0, DisplayDriver::WIDTH, 22, COL_BAR_BG);
@@ -878,24 +1132,20 @@ void UIManager::drawMenu(TFT_eSprite& s) {
     s.drawString("Giữ:Đóng", DisplayDriver::WIDTH - 6, 12);
 
     static const char* ITEMS[MENU_COUNT] = {
-        "Lịch chi tiết (xem tháng)",
         "Tải lại thiết bị HA",
         "Cảm biến chi tiết",
         "Kết nối Wi-Fi & BLE",
         "Cài đặt hệ thống"
     };
 
-    constexpr int visible = 4;
-    for (int row = 0; row < visible; ++row) {
-        int idx = menuScroll_ + row;
-        if (idx >= MENU_COUNT) break;
+    for (int row = 0; row < MENU_COUNT; ++row) {
         int y = 27 + row * 26;
-        bool sel = (idx == menuIndex_);
+        bool sel = (row == menuIndex_);
         uint16_t bg = sel ? COL_HIGHLIGHT : COL_CARD_BG;
         s.fillRoundRect(6, y, DisplayDriver::WIDTH - 12, 23, 5, bg);
         s.setTextDatum(ML_DATUM);
         s.setTextColor(TFT_WHITE, bg, false);
-        s.drawString(ITEMS[idx], 14, y + 12);
+        s.drawString(ITEMS[row], 14, y + 12);
         if (sel) {
             s.setTextDatum(MR_DATUM);
             s.setTextColor(TFT_YELLOW, bg, false);
@@ -904,7 +1154,6 @@ void UIManager::drawMenu(TFT_eSprite& s) {
     }
 }
 
-// Sub-screen: Cảm biến chi tiết
 void UIManager::drawSensors(TFT_eSprite& s) {
     s.fillSprite(COL_BG_DARK);
     s.fillRect(0, 0, DisplayDriver::WIDTH, 22, COL_BAR_BG);
@@ -949,7 +1198,6 @@ void UIManager::drawSensors(TFT_eSprite& s) {
     }
 }
 
-// Sub-screen: Kết nối Wi-Fi & BLE
 void UIManager::drawConnect(TFT_eSprite& s) {
     s.fillSprite(COL_BG_DARK);
     s.fillRect(0, 0, DisplayDriver::WIDTH, 22, COL_BAR_BG);
@@ -992,7 +1240,6 @@ void UIManager::drawConnect(TFT_eSprite& s) {
     s.drawString("Nhấn nút: gửi PING / đồng bộ NTP", 12, 113);
 }
 
-// Sub-screen: Cài đặt hệ thống
 void UIManager::drawSettings(TFT_eSprite& s) {
     s.fillSprite(COL_BG_DARK);
     s.fillRect(0, 0, DisplayDriver::WIDTH, 22, COL_BAR_BG);
@@ -1058,7 +1305,6 @@ void UIManager::drawSettings(TFT_eSprite& s) {
     }
 }
 
-// Sub-screen: Chỉnh ngày giờ
 void UIManager::drawClockSet(TFT_eSprite& s) {
     s.fillSprite(COL_BG_DARK);
     s.fillRect(0, 0, DisplayDriver::WIDTH, 22, COL_BAR_BG);

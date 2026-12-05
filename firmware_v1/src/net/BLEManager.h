@@ -16,6 +16,14 @@ enum class AckState : uint8_t {
     TIMEOUT
 };
 
+enum class MediaKey : uint8_t {
+    PREV = 0,
+    PLAY_PAUSE,
+    NEXT,
+    VOL_DOWN,
+    VOL_UP
+};
+
 class BLEManager {
 public:
     static constexpr const char* DEVICE_NAME = "TS-ESP32-S3";
@@ -29,6 +37,9 @@ public:
 
     // Send data/command to connected phone and wait for ACK
     bool sendCommand(const char* payload);
+
+    // Send BLE HID Consumer Control media key (Play/Pause, Next, Prev, Vol+/-)
+    bool sendMediaKey(MediaKey key);
 
     BleState state() const { return state_; }
     AckState ackState() const { return ackState_; }

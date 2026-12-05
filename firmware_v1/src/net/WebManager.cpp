@@ -333,7 +333,7 @@ input[type=range]{width:100%;accent-color:var(--ac);cursor:pointer}
         <div class="grid2" style="gap:10px">
           <div class="field"><label>Xoay màn hình</label><select id="rot" onchange="post('/api/display',{rotation:+this.value},'Đã xoay màn hình')"><option value="1">Bình thường (0°)</option><option value="3">Lật ngược (180°)</option></select></div>
           <div class="field"><label>Tự tắt màn hình</label><select id="scrTo" onchange="post('/api/display',{timeout:+this.value},'Đã lưu thời gian tắt')"><option value="0">Không tắt</option><option value="5">5 giây</option><option value="15">15 giây</option><option value="30">30 giây</option><option value="60">60 giây</option><option value="120">120 giây</option></select></div>
-          <div class="field"><label>Hình nền</label><select id="wall" onchange="post('/api/display',{wallpaper:+this.value},'Đã đổi hình nền')"><option value="0">Đêm sao</option><option value="1">Lưới số</option><option value="2">Hoàng hôn</option><option value="3">Tối giản</option></select></div>
+          <div class="field"><label>Hình nền</label><select id="wall" onchange="post('/api/display',{wallpaper:+this.value},'Đã đổi hình nền')"><option value="0">Đêm sao</option><option value="1">Lưới số</option><option value="2">Hoàng hôn</option><option value="3">Tối giản</option><option value="4">Tùy chỉnh (Ảnh / GIF)</option></select></div>
           <div class="field"><label>Định dạng giờ</label><select id="clk24" onchange="post('/api/display',{clock24h:this.value==='1'},'Đã đổi định dạng giờ')"><option value="1">24 giờ</option><option value="0">12 giờ</option></select></div>
         </div>
         <div class="btns" style="margin-top:4px">
@@ -341,6 +341,28 @@ input[type=range]{width:100%;accent-color:var(--ac);cursor:pointer}
           <button class="btn sm" onclick="post('/api/display',{sleep:true},'Đã tắt màn hình')">Tắt màn hình</button>
           <button class="btn sm pri" onclick="post('/api/display',{rotation:g('rot').value==='1'?3:1},'Đã lật 180°')">Lật 180°</button>
         </div>
+      </div>
+
+      <div class="card">
+        <div class="card-h">
+          <div><div class="card-t">Hình nền tùy chỉnh (Ảnh &amp; GIF động)</div><div class="card-s" id="wallFs">LittleFS: --</div></div>
+          <span id="wallBadge" class="pill">Chưa có</span>
+        </div>
+        <div class="field"><label>Chọn ảnh (JPG, PNG, WebP) hoặc GIF động (≤ 115KB, 240×135)</label><input id="wallFile" type="file" accept="image/*,.gif" onchange="onWallFile(this)"></div>
+        <div id="wallDimWrap" class="field" style="display:none"><label>Độ tối nền giúp chữ đồng hồ rõ hơn (<b id="wallDimVal">35</b>%)</label><input id="wallDim" type="range" min="0" max="70" step="5" value="35" oninput="g('wallDimVal').textContent=this.value;drawWallPreview()"></div>
+        <div id="wallPrevBox" style="display:none;position:relative;width:240px;height:135px;border-radius:10px;overflow:hidden;border:1px solid var(--bd);margin:10px 0;background:#000">
+          <canvas id="wallCv" width="240" height="135" style="display:block;width:240px;height:135px"></canvas>
+          <img id="wallGifPrev" style="display:none;width:240px;height:135px;object-fit:contain;background:#000">
+          <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;text-shadow:0 2px 6px rgba(0,0,0,.7)">
+            <div style="font-size:38px;font-weight:700;line-height:1;color:#fff">21:05</div>
+            <div style="font-size:11px;color:#dbeafe;margin-top:4px">Thứ 7, 05/12/2026</div>
+          </div>
+        </div>
+        <div class="btns" style="margin-top:8px">
+          <button id="wallUpBtn" class="btn sm pri" onclick="uploadWall()">Tải lên hình nền</button>
+          <button class="btn sm err" onclick="deleteWall()">Xóa hình nền tùy chỉnh</button>
+        </div>
+        <div id="wallMsg" class="mut" style="margin-top:6px"></div>
       </div>
 
       <div class="card">
@@ -434,6 +456,7 @@ const esc=s=>String(s||'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&
 const TITLES={overview:'Tổng quan',ha:'Home Assistant',sensors:'Cảm biến',device:'Thiết bị',settings:'Cài đặt'};
 let curTab='overview', busy=false, otaRunning=false, catLoaded=false, dragging=false, dragIdx=-1;
 let haCatalog=[], haPicked=new Set(), haActive=[], haDomFilter='all', toastTimer=null;
+let wallImgObj=null, wallIsGif=false, wallRawFile=null;
 
 function toast(msg,type=''){
   const el=g('toast');
@@ -641,6 +664,86 @@ async function saveWifi(){
   await post('/api/wifi',{ssid,pass},'Đang lưu & kết nối tới '+ssid+'...');
 }
 
+function onWallFile(inp){
+  const f=inp.files[0];
+  wallImgObj=null;wallIsGif=false;wallRawFile=null;
+  g('wallMsg').textContent='';
+  if(!f){g('wallPrevBox').style.display='none';g('wallDimWrap').style.display='none';return;}
+  wallRawFile=f;
+  const isGif=f.name.toLowerCase().endsWith('.gif')||f.type==='image/gif';
+  wallIsGif=isGif;
+  g('wallPrevBox').style.display='block';
+  if(isGif){
+    g('wallDimWrap').style.display='none';
+    g('wallCv').style.display='none';
+    g('wallGifPrev').style.display='block';
+    g('wallGifPrev').src=URL.createObjectURL(f);
+    const kb=Math.round(f.size/1024);
+    g('wallMsg').textContent=f.size>163840?('GIF quá lớn ('+kb+' KB > 160 KB). Hãy resize về 240×135!'):('GIF hợp lệ ('+kb+' KB). Bấm "Tải lên hình nền" để áp dụng.');
+  }else{
+    g('wallDimWrap').style.display='block';
+    g('wallGifPrev').style.display='none';
+    g('wallCv').style.display='block';
+    const img=new Image();
+    img.onload=()=>{wallImgObj=img;drawWallPreview();g('wallMsg').textContent='Ảnh đã crop chuẩn 240×135 (63 KB RGB565). Bấm "Tải lên hình nền".';};
+    img.onerror=()=>{toast('Không đọc được file ảnh!','err');};
+    img.src=URL.createObjectURL(f);
+  }
+}
+
+function drawWallPreview(){
+  if(!wallImgObj) return;
+  const cv=g('wallCv'), ctx=cv.getContext('2d');
+  const W=240, H=135;
+  ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);
+  const scale=Math.max(W/wallImgObj.width, H/wallImgObj.height);
+  const dw=wallImgObj.width*scale, dh=wallImgObj.height*scale;
+  ctx.drawImage(wallImgObj,(W-dw)/2,(H-dh)/2,dw,dh);
+  const dim=(+g('wallDim').value||0)/100;
+  if(dim>0){ctx.fillStyle='rgba(0,0,0,'+dim+')';ctx.fillRect(0,0,W,H);}
+}
+
+async function uploadWall(){
+  if(!wallRawFile){toast('Vui lòng chọn ảnh hoặc file GIF trước','err');return;}
+  const btn=g('wallUpBtn');
+  btn.disabled=true;btn.textContent='Đang tải lên...';
+  try{
+    const fd=new FormData();
+    if(wallIsGif){
+      if(wallRawFile.size>117760){toast('File GIF vượt quá 115 KB!','err');btn.disabled=false;btn.textContent='Tải lên hình nền';return;}
+      fd.append('wallpaper',wallRawFile,'wall.gif');
+    }else{
+      if(!wallImgObj){toast('Ảnh chưa sẵn sàng','err');btn.disabled=false;btn.textContent='Tải lên hình nền';return;}
+      drawWallPreview();
+      const ctx=g('wallCv').getContext('2d');
+      const data=ctx.getImageData(0,0,240,135).data;
+      const out=new Uint8Array(240*135*2);
+      for(let i=0,j=0;i<data.length;i+=4,j+=2){
+        const c=((data[i]&0xF8)<<8)|((data[i+1]&0xFC)<<3)|(data[i+2]>>3);
+        out[j]=c&0xFF; out[j+1]=(c>>8)&0xFF;
+      }
+      fd.append('wallpaper',new Blob([out],{type:'application/octet-stream'}),'wall.rgb');
+    }
+    const r=await fetch('/api/wallpaper',{method:'POST',body:fd});
+    if(r.ok){
+      toast('Đã áp dụng hình nền tùy chỉnh lên ESP32!','ok');
+      g('wallMsg').textContent='Tải lên thành công!';
+      setTimeout(refresh,350);
+    }else{
+      const t=await r.text();
+      toast('Tải hình nền thất bại: '+t,'err');
+      g('wallMsg').textContent='Lỗi: '+t;
+    }
+  }catch(e){toast('Lỗi mạng khi tải hình nền!','err');}
+  btn.disabled=false;btn.textContent='Tải lên hình nền';
+}
+
+async function deleteWall(){
+  if(!confirm('Xóa hình nền tùy chỉnh trên ESP32?')) return;
+  const ok=await post('/api/wallpaper/delete',{},'Đã xóa hình nền tùy chỉnh');
+  if(ok){g('wallPrevBox').style.display='none';g('wallDimWrap').style.display='none';g('wallFile').value='';g('wallMsg').textContent='';}
+}
+
 function uploadOta(){
   const f=g('otaFile').files[0];
   if(!f){toast('Vui lòng chọn file firmware.bin trước','err');return;}
@@ -782,6 +885,10 @@ async function refresh(){
     if(document.activeElement!==g('rot')) g('rot').value=String(d.display.rotation);
     if(document.activeElement!==g('scrTo')) g('scrTo').value=String(d.display.timeout);
     if(document.activeElement!==g('wall')) g('wall').value=String(d.display.wallpaper);
+    const ct=d.display.customType||'none';
+    const ckb=Math.round((d.display.customSize||0)/1024);
+    setPill('wallBadge',ct==='gif'?('GIF động · '+ckb+'KB'):(ct==='img'?('Ảnh tĩnh · '+ckb+'KB'):'Chưa có'),ct==='none'?'':'ok');
+    g('wallFs').textContent='LittleFS: '+Math.round((d.display.fsUsed||0)/1024)+' / '+Math.round((d.display.fsTotal||0)/1024)+' KB';
     if(document.activeElement!==g('clk24')) g('clk24').value=d.clock.mode24h?'1':'0';
     if(document.activeElement!==g('hapEn')) g('hapEn').value=d.haptic.enabled?'1':'0';
     if(document.activeElement!==g('hapInt')) g('hapInt').value=d.haptic.intensity;
@@ -820,6 +927,7 @@ WebManager::WebManager(DisplayDriver& display,
                        PowerManager& power,
                        SettingsManager& settings,
                        ClockManager& clock,
+                       WallpaperManager& wallpaper,
                        WiFiManager& wifi,
                        BLEManager& ble,
                        HAManager& ha,
@@ -830,6 +938,7 @@ WebManager::WebManager(DisplayDriver& display,
       power_(power),
       settings_(settings),
       clock_(clock),
+      wallpaper_(wallpaper),
       wifi_(wifi),
       ble_(ble),
       ha_(ha),
@@ -853,6 +962,10 @@ void WebManager::registerRoutes() {
     server_.on("/api/ota", HTTP_POST,
                [this]() { handleOtaDone(); },
                [this]() { handleOtaUpload(); });
+    server_.on("/api/wallpaper", HTTP_POST,
+               [this]() { handleWallpaperDone(); },
+               [this]() { handleWallpaperUpload(); });
+    server_.on("/api/wallpaper/delete", HTTP_POST, [this]() { handleWallpaperDelete(); });
 }
 
 void WebManager::update() {
@@ -917,6 +1030,10 @@ void WebManager::handleStatus() {
     doc["display"]["timeout"]    = cfg.screenTimeoutSec;
     doc["display"]["wallpaper"]  = cfg.wallpaperId;
     doc["display"]["sleeping"]   = display_.isAsleep();
+    doc["display"]["customType"] = wallpaper_.typeShort();
+    doc["display"]["customSize"] = wallpaper_.fileSize();
+    doc["display"]["fsUsed"]     = wallpaper_.fsUsed();
+    doc["display"]["fsTotal"]    = wallpaper_.fsTotal();
 
     doc["haptic"]["enabled"]   = cfg.hapticEnabled;
     doc["haptic"]["intensity"] = cfg.hapticIntensity;
@@ -1261,4 +1378,61 @@ void WebManager::handleOtaDone() {
     server_.send(200, "application/json", "{\"ok\":true,\"reboot\":true}");
     delay(400);
     ESP.restart();
+}
+
+void WebManager::handleWallpaperUpload() {
+    HTTPUpload& upload = server_.upload();
+    if (upload.status == UPLOAD_FILE_START) {
+        wallError_ = false;
+        wallErrMsg_ = "";
+        ui_.notifyActivity();
+        String fname = upload.filename;
+        fname.toLowerCase();
+        bool isGif = fname.endsWith(".gif");
+        Serial.printf("[WALL] Start upload: %s (isGif=%d)\n", upload.filename.c_str(), isGif);
+        if (!wallpaper_.beginUpload(isGif)) {
+            wallError_ = true;
+            wallErrMsg_ = "Cannot open LittleFS for wallpaper";
+        }
+    } else if (upload.status == UPLOAD_FILE_WRITE) {
+        if (!wallError_) {
+            if (!wallpaper_.writeUpload(upload.buf, upload.currentSize)) {
+                wallError_ = true;
+                wallErrMsg_ = "File too large (max 115KB GIF / 64.8KB RGB565)";
+            }
+        }
+    } else if (upload.status == UPLOAD_FILE_END) {
+        if (!wallpaper_.endUpload(!wallError_)) {
+            wallError_ = true;
+            if (!wallErrMsg_.length()) wallErrMsg_ = "Failed to load wallpaper/GIF";
+        }
+    } else if (upload.status == UPLOAD_FILE_ABORTED) {
+        wallpaper_.endUpload(false);
+        wallError_ = true;
+        wallErrMsg_ = "Upload aborted";
+    }
+}
+
+void WebManager::handleWallpaperDone() {
+    if (wallError_ || !wallpaper_.hasCustom()) {
+        server_.send(400, "text/plain", wallErrMsg_.length() ? wallErrMsg_ : String("Wallpaper upload failed"));
+        return;
+    }
+    settings_.get().wallpaperId = 4; // Switch automatically to Custom wallpaper
+    settings_.save();
+    ui_.notifyActivity();
+    ui_.forceRedraw();
+    String resp = String("{\"ok\":true,\"type\":\"") + wallpaper_.typeShort() +
+                  "\",\"size\":" + String(wallpaper_.fileSize()) + "}";
+    server_.send(200, "application/json", resp);
+}
+
+void WebManager::handleWallpaperDelete() {
+    wallpaper_.clearCustom();
+    if (settings_.get().wallpaperId == 4) {
+        settings_.get().wallpaperId = 0;
+        settings_.save();
+    }
+    ui_.forceRedraw();
+    server_.send(200, "application/json", "{\"ok\":true}");
 }

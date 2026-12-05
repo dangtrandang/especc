@@ -9,19 +9,25 @@
 #include "core/SettingsManager.h"
 #include "core/ClockManager.h"
 #include "core/CalendarManager.h"
+#include "core/WallpaperManager.h"
 #include "net/WiFiManager.h"
 #include "net/BLEManager.h"
 #include "net/HAManager.h"
 
 enum class ScreenId : uint8_t {
-    // 3 main carousel pages (Encoder rotate)
+    // Outer tier (4 top-level pages via Encoder rotate)
     HOME = 0,
-    CALENDAR,
-    HA_LIST,
+    APP_CALENDAR,
+    APP_HA,
+    APP_MUSIC,
 
-    // Sub-screens accessed via Hold -> Menu
-    MENU,
+    // Inner tier (locked inside each app; Enter to enter, Hold to exit)
     CALENDAR_DETAIL,
+    HA_LIST,
+    MUSIC_CONTROL,
+
+    // Quick Menu & system sub-screens (Hold from outer tier)
+    MENU,
     SENSORS,
     CONNECT,
     SETTINGS,
@@ -37,6 +43,7 @@ public:
               SettingsManager& settings,
               ClockManager& clock,
               CalendarManager& calendar,
+              WallpaperManager& wallpaper,
               WiFiManager& wifi,
               BLEManager& ble,
               HAManager& ha);
@@ -60,11 +67,20 @@ private:
     void drawHaIcon(TFT_eSprite& s, int cx, int cy, bool ok);
     void drawBatteryIcon(TFT_eSprite& s, int x, int y, uint8_t pct, bool charging, bool full);
     void drawStatusBar(TFT_eSprite& s);
-    void drawPageDots(TFT_eSprite& s, uint8_t activePage, int cx, int cy);
+    void drawPageDots(TFT_eSprite& s, uint8_t activePage, uint8_t totalPages, int cx, int cy);
 
+    // Outer tier renderers
     void drawHome(TFT_eSprite& s);
-    void drawCalendar(TFT_eSprite& s, bool detailMode);
+    void drawAppCalendar(TFT_eSprite& s);
+    void drawAppHa(TFT_eSprite& s);
+    void drawAppMusic(TFT_eSprite& s);
+
+    // Inner tier renderers
+    void drawCalendarDetail(TFT_eSprite& s);
     void drawHaList(TFT_eSprite& s);
+    void drawMusicControl(TFT_eSprite& s);
+
+    // Menu & system renderers
     void drawMenu(TFT_eSprite& s);
     void drawSensors(TFT_eSprite& s);
     void drawConnect(TFT_eSprite& s);
@@ -73,9 +89,10 @@ private:
 
     void openQuickMenu();
     void handleHomeInput(InputEvent ev);
-    void handleCalendarInput(InputEvent ev);
+    void handleAppPageInput(InputEvent ev, ScreenId prevPage, ScreenId nextPage, ScreenId enterTarget);
     void handleCalendarDetailInput(InputEvent ev);
     void handleHaListInput(InputEvent ev);
+    void handleMusicControlInput(InputEvent ev);
     void handleMenuInput(InputEvent ev);
     void handleSensorsInput(InputEvent ev);
     void handleConnectInput(InputEvent ev);
@@ -91,9 +108,10 @@ private:
     HapticManager&   haptic_;
     PowerManager&    power_;
     SettingsManager& settings_;
-    ClockManager&    clock_;
-    CalendarManager& calendar_;
-    WiFiManager&     wifi_;
+    ClockManager&     clock_;
+    CalendarManager&  calendar_;
+    WallpaperManager& wallpaper_;
+    WiFiManager&      wifi_;
     BLEManager&      ble_;
     HAManager&       ha_;
 
@@ -103,14 +121,23 @@ private:
     uint32_t lastPeriodicDrawMs_ = 0;
     uint32_t lastActivityMs_     = 0;
 
+    // Topbar overlay state (hidden by default on outer tier; Double-Enter on HOME toggles for 5s)
+    bool     topbarVisible_   = false;
+    uint32_t topbarHideAtMs_  = 0;
+    uint32_t lastHomePressMs_ = 0;
+
     // Menu state
     int8_t menuIndex_  = 0;
     int8_t menuScroll_ = 0;
-    static constexpr int8_t MENU_COUNT = 5;
+    static constexpr int8_t MENU_COUNT = 4;
 
     // HA list state
     int haIndex_  = 0;
     int haScroll_ = 0;
+
+    // Music control state (5 buttons: Prev, Play/Pause, Next, Vol-, Vol+)
+    int8_t musicIndex_ = 1;
+    char   musicMsg_[40] = "";
 
     // Settings state
     int8_t settingsIndex_  = 0;

@@ -10,6 +10,7 @@ using fs::FS;
 #include "drivers/PowerManager.h"
 #include "core/SettingsManager.h"
 #include "core/ClockManager.h"
+#include "core/WallpaperManager.h"
 #include "net/WiFiManager.h"
 #include "net/BLEManager.h"
 #include "net/HAManager.h"
@@ -23,6 +24,7 @@ public:
                PowerManager& power,
                SettingsManager& settings,
                ClockManager& clock,
+               WallpaperManager& wallpaper,
                WiFiManager& wifi,
                BLEManager& ble,
                HAManager& ha,
@@ -46,9 +48,14 @@ private:
     void handleSystem();
     void handleOtaDone();
     void handleOtaUpload();
+    void handleWallpaperDone();
+    void handleWallpaperUpload();
+    void handleWallpaperDelete();
 
     bool otaError_ = false;
     String otaErrMsg_;
+    bool wallError_ = false;
+    String wallErrMsg_;
 
     WebServer server_{80};
     bool running_ = false;
@@ -57,9 +64,10 @@ private:
     SensorManager&   sensors_;
     HapticManager&   haptic_;
     PowerManager&    power_;
-    SettingsManager& settings_;
-    ClockManager&    clock_;
-    WiFiManager&     wifi_;
+    SettingsManager&  settings_;
+    ClockManager&     clock_;
+    WallpaperManager& wallpaper_;
+    WiFiManager&      wifi_;
     BLEManager&      ble_;
     HAManager&       ha_;
     UIManager&       ui_;

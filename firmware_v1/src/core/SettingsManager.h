@@ -32,7 +32,7 @@ struct AppSettings {
 
 class SettingsManager {
 public:
-    static constexpr uint8_t WALLPAPER_COUNT = 4;
+    static constexpr uint8_t WALLPAPER_COUNT = 5;
 
     bool begin();
     bool save();

@@ -1,13 +1,40 @@
 #include "BLEManager.h"
 #include <NimBLEDevice.h>
+#include <NimBLEHIDDevice.h>
 #include <ctype.h>
 #include <string.h>
 
 namespace {
-    NimBLEServer*         gServer = nullptr;
-    NimBLECharacteristic* gTxChar = nullptr;
-    NimBLECharacteristic* gRxChar = nullptr;
-    BLEManager*           gMgr    = nullptr;
+    NimBLEServer*         gServer     = nullptr;
+    NimBLECharacteristic* gTxChar     = nullptr;
+    NimBLECharacteristic* gRxChar     = nullptr;
+    NimBLEHIDDevice*      gHid        = nullptr;
+    NimBLECharacteristic* gMediaInput = nullptr;
+    BLEManager*           gMgr        = nullptr;
+
+    // Standard 1-byte HID Consumer Control Report Map (Report ID 1)
+    // Bit 0: Next (0xB5), Bit 1: Prev (0xB6), Bit 2: Play/Pause (0xCD),
+    // Bit 3: Vol+ (0xE9), Bit 4: Vol- (0xEA), Bit 5: Mute (0xE2)
+    static const uint8_t kMediaReportMap[] = {
+        0x05, 0x0C,       // Usage Page (Consumer)
+        0x09, 0x01,       // Usage (Consumer Control)
+        0xA1, 0x01,       // Collection (Application)
+        0x85, 0x01,       //   Report ID (1)
+        0x15, 0x00,       //   Logical Minimum (0)
+        0x25, 0x01,       //   Logical Maximum (1)
+        0x75, 0x01,       //   Report Size (1)
+        0x95, 0x08,       //   Report Count (8)
+        0x09, 0xB5,       //   Usage (Scan Next Track)
+        0x09, 0xB6,       //   Usage (Scan Previous Track)
+        0x09, 0xCD,       //   Usage (Play/Pause)
+        0x09, 0xE9,       //   Usage (Volume Increment)
+        0x09, 0xEA,       //   Usage (Volume Decrement)
+        0x09, 0xE2,       //   Usage (Mute)
+        0x09, 0xB7,       //   Usage (Stop)
+        0x09, 0xB8,       //   Usage (Eject)
+        0x81, 0x02,       //   Input (Data,Var,Abs)
+        0xC0              // End Collection
+    };
 
     class ServerCallbacks : public NimBLEServerCallbacks {
         void onConnect(NimBLEServer* /*pServer*/) override {
@@ -37,10 +64,23 @@ void BLEManager::startBleStack() {
     if (!initialized_) {
         NimBLEDevice::init(DEVICE_NAME);
         NimBLEDevice::setPower(ESP_PWR_LVL_P6);
+        // Enable BLE bonding + Secure Connections (required by Android/iOS for HID Media Keys)
+        NimBLEDevice::setSecurityAuth(true, false, true);
 
         gServer = NimBLEDevice::createServer();
         gServer->setCallbacks(&gServerCb);
 
+        // 1. HID Consumer Control (Media Remote)
+        gHid = new NimBLEHIDDevice(gServer);
+        gMediaInput = gHid->inputReport(1);
+        gHid->manufacturer()->setValue("TS-ESP32-S3");
+        gHid->pnp(0x02, 0xe502, 0xa111, 0x0210);
+        gHid->hidInfo(0x00, 0x01);
+        gHid->reportMap(const_cast<uint8_t*>(kMediaReportMap), sizeof(kMediaReportMap));
+        gHid->setBatteryLevel(100);
+        gHid->startServices();
+
+        // 2. Existing NUS UART service
         NimBLEService* svc = gServer->createService(SERVICE_UUID);
         gTxChar = svc->createCharacteristic(
             TX_CHAR_UUID,
@@ -54,6 +94,8 @@ void BLEManager::startBleStack() {
         svc->start();
 
         NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
+        adv->setAppearance(HID_KEYBOARD);
+        adv->addServiceUUID(gHid->hidService()->getUUID());
         adv->addServiceUUID(SERVICE_UUID);
         adv->setScanResponse(true);
         initialized_ = true;
@@ -62,7 +104,7 @@ void BLEManager::startBleStack() {
     NimBLEDevice::startAdvertising();
     state_ = BleState::ADVERTISING;
     evStateChanged_ = true;
-    Serial.printf("[BLE] Advertising as '%s' (NUS UUID)\n", DEVICE_NAME);
+    Serial.printf("[BLE] Advertising as '%s' (HID Media + NUS)\n", DEVICE_NAME);
 }
 
 void BLEManager::stopBleStack() {
@@ -169,6 +211,35 @@ bool BLEManager::sendCommand(const char* payload) {
     ackDeadlineMs_ = millis() + ACK_TIMEOUT_MS;
     evStateChanged_ = true;
     Serial.printf("[BLE] TX -> '%s' (waiting for phone ACK...)\n", lastTx_);
+    return true;
+}
+
+bool BLEManager::sendMediaKey(MediaKey key) {
+    if (state_ != BleState::CONNECTED || !gMediaInput) {
+        Serial.println("[BLE-HID] Cannot send media key: phone not connected.");
+        return false;
+    }
+
+    uint8_t mask = 0;
+    const char* name = "";
+    switch (key) {
+        case MediaKey::NEXT:       mask = 0x01; name = "NEXT"; break;
+        case MediaKey::PREV:       mask = 0x02; name = "PREV"; break;
+        case MediaKey::PLAY_PAUSE: mask = 0x04; name = "PLAY/PAUSE"; break;
+        case MediaKey::VOL_UP:     mask = 0x08; name = "VOL+"; break;
+        case MediaKey::VOL_DOWN:   mask = 0x10; name = "VOL-"; break;
+    }
+
+    uint8_t pressReport[1]   = { mask };
+    uint8_t releaseReport[1] = { 0x00 };
+    gMediaInput->setValue(pressReport, sizeof(pressReport));
+    gMediaInput->notify();
+    delay(25);
+    gMediaInput->setValue(releaseReport, sizeof(releaseReport));
+    gMediaInput->notify();
+
+    snprintf(lastTx_, sizeof(lastTx_), "MEDIA:%s", name);
+    Serial.printf("[BLE-HID] Sent media key: %s\n", name);
     return true;
 }
 

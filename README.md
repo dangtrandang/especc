@@ -30,9 +30,9 @@ especc/
 │   └── src/
 │       ├── main.cpp             # Khởi tạo hệ thống, vòng lặp chính & Serial CLI
 │       ├── drivers/             # DisplayDriver, InputManager, SensorManager, HapticManager, PowerManager
-│       ├── core/                # SettingsManager (NVS), ClockManager (RTC/NTP), CalendarManager
-│       ├── net/                 # WiFiManager, BLEManager (NimBLE NUS + ACK), HAManager (REST + WSS)
-│       └── ui/                  # UIManager (Home, Wallpaper, Calendar, Sensors, Connect, HA, Menu, Settings)
+│       ├── core/                # SettingsManager (NVS), ClockManager (RTC/NTP), CalendarManager, WallpaperManager (LittleFS/GIF)
+│       ├── net/                 # WiFiManager, BLEManager (NimBLE NUS + HID Media), HAManager (REST HTTPS)
+│       └── ui/                  # UIManager (2-tier App Icon Carousel, Full-screen Clock, Calendar, HA, Music Remote, Menu)
 ├── hw_test/                     # Chương trình kiểm tra phần cứng độc lập
 └── backup/                      # Bản sao lưu 4MB flash gốc (chỉ lưu cục bộ, bỏ qua trong git)
 ```
@@ -135,3 +135,22 @@ Tất cả thông tin nhạy cảm (mật khẩu Wi-Fi, URL & Long-Lived Access 
 * **Fix mất danh sách HA khi reset:** Chuyển danh sách thiết bị đã chọn sang định dạng chuỗi rút gọn `sel_str` (~200 byte) và cache biến thiên `ent_v3` (đúng số lượng thiết bị kích hoạt thay vì blob cố định > 4KB vượt 1 trang NVS), đồng thời tự xóa các key cũ (`entities_v1`, `entities_v2`, `sel_v1`) khi lưu.
 * **Thuần REST API (bỏ WebSocket):** Gỡ thư viện `WebSockets` khỏi `platformio.ini` (giảm ~91KB Flash, tăng ~44KB RAM trống lên ~158KB), bỏ tự động tải `/api/states` lúc khởi động để bật mạch lên là điều khiển ngay từ NVS (chỉ tải `/api/states` khi bấm *Tải lại thiết bị* trên Web).
 * **Gửi lệnh tường minh `turn_on` / `turn_off`:** Với `light/switch/fan/input_boolean/cover`, mỗi lần bấm tự đảo trạng thái cục bộ và bắn thẳng `turn_on` hoặc `turn_off` (tránh lỗi kẹt `toggle` trên một số công tắc cloud/Tuya); `scene/script` bắn `turn_on`, `button` bắn `press`.
+
+### 6.8. Điều hướng 2 tầng chống xoay nhầm, BLE HID Media Remote & Đồng hồ toàn màn hình
+* **Điều hướng 2 tầng (App Icon Carousel):**
+  * **Tầng ngoài (Xoay encoder):** Chuyển qua lại giữa 4 trang chính: **Đồng hồ** ↔ **Icon Lịch** ↔ **Icon Nhà thông minh (HA)** ↔ **Icon Điều khiển nhạc**.
+  * **Tầng trong (Nhấn ngắn `Enter` vào Icon):** Mở giao diện chi tiết của ứng dụng đó và **khóa hoàn toàn thao tác xoay** trong phạm vi ứng dụng (xoay lên/xuống danh sách HA, đổi tháng Lịch, hoặc điều khiển nhạc mà không bao giờ trượt nhầm sang trang khác). **Nhấn giữ (`Hold`)** để thoát về lại Icon.
+* **Điều khiển nhạc điện thoại qua BLE HID (`BLEManager`):**
+  * Bổ sung `NimBLEHIDDevice` chuẩn Consumer Control (`Next`, `Prev`, `Play/Pause`, `Vol+`, `Vol-`, `Mute`), ghép đôi trực tiếp Bluetooth `TS-ESP32-S3` trên điện thoại không cần cài app phụ.
+  * Trong màn hình **Điều khiển nhạc**: xoay để chọn chức năng, nhấn ngắn để thực thi; hỗ trợ chế độ chỉnh âm lượng trực tiếp bằng vòng xoay encoder.
+* **Giao diện Đồng hồ toàn màn hình (Minimalist):**
+  * Ẩn mặc định thanh Topbar và thanh dưới (bỏ áp suất & chấm trang), đưa **nhiệt độ** lên chính giữa Topbar.
+  * Tắt nhấn đơn đổi hình nền trên Đồng hồ để tránh bấm nhầm; **Nhấn đúp (`Double-Enter` ≤ 450ms)** để hiện tạm thanh Topbar trong 5 giây (giữ lại chấm nhỏ 3px ở góc khi pin yếu / đang sạc / mất Wi-Fi).
+
+### 6.9. Hình nền tùy chỉnh (Ảnh tĩnh & GIF động) lưu trên `LittleFS`
+* **Lưu trữ & Giải mã (`WallpaperManager` + `bitbank2/AnimatedGIF`):**
+  * Mount phân vùng `LittleFS` (`128 KB` khả dụng trên `min_spiffs.csv`) để lưu hình nền cố định qua lần khởi động lại, nạp vào `PSRAM` khi hiển thị.
+  * Hỗ trợ 2 chế độ: **Ảnh tĩnh `RGB565`** (`240×135`, `64.8 KB`) và **Ảnh động `.gif`** (`≤ 115 KB`, tự động chạy frame khi ở màn hình Đồng hồ), bật `setSwapBytes(true)` khi `pushImage` lên `TFT_eSprite` để hiển thị chuẩn màu ST7789.
+  * Thêm mục hình nền thứ 5 (`Tùy chỉnh`) trong `SettingsManager`.
+* **Web Dashboard (`POST /api/wallpaper`, `POST /api/wallpaper/delete`):**
+  * Thẻ **Hình nền tùy chỉnh (Ảnh & GIF động)** trong tab **Thiết bị**: ảnh tĩnh (JPG/PNG/WebP) được trình duyệt tự cover-crop về `240×135`, có thanh chỉnh **độ tối nền (0–70%)** và khung xem trước trực tiếp cùng chữ đồng hồ; hỗ trợ upload file `.gif` và xóa hình nền tùy chỉnh.

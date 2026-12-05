@@ -9,6 +9,7 @@
 #include "core/SettingsManager.h"
 #include "core/ClockManager.h"
 #include "core/CalendarManager.h"
+#include "core/WallpaperManager.h"
 #include "net/WiFiManager.h"
 #include "net/BLEManager.h"
 #include "net/HAManager.h"
@@ -21,14 +22,15 @@ SensorManager   sensors;
 HapticManager   haptic;
 PowerManager    power;
 SettingsManager settings;
-ClockManager    clockMgr;
-CalendarManager calendarMgr;
-WiFiManager     wifiMgr(settings, clockMgr);
-BLEManager      bleMgr;
-HAManager       haMgr(settings, wifiMgr);
+ClockManager     clockMgr;
+CalendarManager  calendarMgr;
+WallpaperManager wallMgr;
+WiFiManager      wifiMgr(settings, clockMgr);
+BLEManager       bleMgr;
+HAManager        haMgr(settings, wifiMgr);
 
-UIManager ui(display, sensors, haptic, power, settings, clockMgr, calendarMgr, wifiMgr, bleMgr, haMgr);
-WebManager webMgr(display, sensors, haptic, power, settings, clockMgr, wifiMgr, bleMgr, haMgr, ui);
+UIManager ui(display, sensors, haptic, power, settings, clockMgr, calendarMgr, wallMgr, wifiMgr, bleMgr, haMgr);
+WebManager webMgr(display, sensors, haptic, power, settings, clockMgr, wallMgr, wifiMgr, bleMgr, haMgr, ui);
 
 static String cliLine;
 static bool otaStarted = false;
@@ -215,6 +217,7 @@ void setup() {
     bool okSensors = sensors.begin();
     bool okClock   = clockMgr.begin(cfg.savedYear, cfg.savedMonth, cfg.savedDay,
                                     cfg.savedHour, cfg.savedMinute, 0);
+    wallMgr.begin();
 
     wifiMgr.begin();
     bleMgr.begin(cfg.bleEnabled);

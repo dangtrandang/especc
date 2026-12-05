@@ -125,6 +125,7 @@ const char* SettingsManager::wallpaperName(uint8_t id) {
         case 1:  return "Lưới số";
         case 2:  return "Hoàng hôn";
         case 3:  return "Tối giản";
+        case 4:  return "Tùy chỉnh";
         default: return "Đêm sao";
     }
 }
