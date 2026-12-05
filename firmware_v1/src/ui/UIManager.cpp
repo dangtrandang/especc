@@ -30,9 +30,13 @@ namespace {
             outActive = (strcmp(e.state, "open") == 0 || strcmp(e.state, "opening") == 0);
             return outActive ? "MỞ" : "ĐÓNG";
         }
-        if (e.domain == HaDomain::SCRIPT) {
+        if (e.domain == HaDomain::SCRIPT || e.domain == HaDomain::SCENE) {
             outActive = (strcmp(e.state, "on") == 0);
-            return outActive ? "CHẠY" : "KÍCH";
+            return "CHẠY";
+        }
+        if (e.domain == HaDomain::BUTTON) {
+            outActive = false;
+            return "BẤM";
         }
         outActive = (strcmp(e.state, "on") == 0);
         return outActive ? "BẬT" : "TẮT";
@@ -395,10 +399,10 @@ void UIManager::handleSettingsInput(InputEvent ev) {
                 display_.setRotation(cfg.screenRotation);
                 break;
             case 2: {
-                static constexpr uint16_t kTimeouts[] = {0, 15, 30, 60, 120};
-                int idx = 2;
-                for (int i = 0; i < 5; ++i) if (cfg.screenTimeoutSec == kTimeouts[i]) idx = i;
-                idx = (idx + dir + 5) % 5;
+                static constexpr uint16_t kTimeouts[] = {0, 5, 15, 30, 60, 120};
+                int idx = 3;
+                for (int i = 0; i < 6; ++i) if (cfg.screenTimeoutSec == kTimeouts[i]) idx = i;
+                idx = (idx + dir + 6) % 6;
                 cfg.screenTimeoutSec = kTimeouts[idx];
                 break;
             }

@@ -105,8 +105,8 @@ Tất cả thông tin nhạy cảm (mật khẩu Wi-Fi, URL & Long-Lived Access 
 
 ### 6.2. Cơ chế chọn thiết bị Home Assistant kích hoạt (Active Entity Picker)
 * Tách dữ liệu trong `HAManager` thành 2 lớp:
-  * **Catalog (`MAX_CATALOG = 128`):** Chứa toàn bộ thiết bị hỗ trợ (`light`, `switch`, `fan`, `cover`, `input_boolean`, `script`) tải từ `/api/states`, phục vụ qua `GET /api/ha/catalog`.
-  * **Danh sách kích hoạt (`MAX_ENTITIES = 32`):** Chỉ gồm các thiết bị người dùng tự tick chọn, lưu vĩnh viễn vào NVS (`ha_cache` / `sel_v1`).
+  * **Catalog (`MAX_CATALOG = 160`):** Chứa toàn bộ thiết bị hỗ trợ (`light`, `switch`, `fan`, `cover`, `input_boolean`, `script`, `scene`, `button`) tải từ `/api/states`, phục vụ qua `GET /api/ha/catalog`.
+  * **Danh sách kích hoạt (`MAX_ENTITIES = 32`):** Chỉ gồm các thiết bị người dùng tự tick chọn & sắp xếp thứ tự, lưu vĩnh viễn vào NVS (`ha_cache` / `sel_v1`).
 * Trên Web Dashboard (`http://<ESP32-IP>/`), card **Home Assistant** có nút **Chọn thiết bị**, ô tìm kiếm, bộ lọc theo domain và checkbox chọn nhanh. Chỉ các thiết bị được kích hoạt mới hiển thị trên màn hình ESP32 và khung điều khiển nhanh.
 
 ### 6.3. Quét mạng Wi-Fi 2.4GHz & Hiển thị trạng thái sóng
@@ -124,3 +124,9 @@ Tất cả thông tin nhạy cảm (mật khẩu Wi-Fi, URL & Long-Lived Access 
   2. **Lịch tháng hiện tại:** Luôn hiển thị đúng tháng hiện tại, không bị kẹt khi xoay.
   3. **Thiết bị HA:** Xoay chọn thiết bị, **nhấn ngắn 1 cái bật/tắt ngay lập tức** (bỏ màn hình con trung gian); xoay vượt đầu/cuối danh sách sẽ tự chuyển sang Lịch hoặc Đồng hồ.
 * **Nhấn giữ (`Hold`)** ở bất kỳ trang chính nào để mở **Menu nhanh**: *Lịch chi tiết (xem các tháng khác)*, *Tải lại thiết bị HA*, *Cảm biến chi tiết*, *Kết nối Wi-Fi & BLE*, *Cài đặt hệ thống*.
+
+### 6.6. Thiết kế lại Web Dashboard (Responsive IoT UI), kéo thả sắp xếp HA & Tự tắt 5 giây
+* Refactor toàn bộ giao diện Web (`WebManager.cpp`, giữ nguyên 100% API backend, không dùng CDN ngoài) sang bố cục IoT Dashboard hiện đại gồm **5 khu vực**: **Tổng quan**, **Home Assistant**, **Cảm biến** (kèm độ cao ước tính từ BMP280 & thanh 3 trục X/Y/Z cho QMI8658C), **Thiết bị** và **Cài đặt** — có Sidebar trên máy tính, Bottom Nav trên điện thoại và Toast thông báo tức thì.
+* Mở rộng hỗ trợ **`scene.`** (`scene/turn_on`) và **`button.`** (`button/press`), tăng catalog lên `160` thiết bị.
+* Danh sách *Thiết bị đang kích hoạt* trên Web hiển thị dạng hàng dọc toàn chiều rộng kèm **kéo thả (`⠿`)** và nút **`↑` / `↓`** để sắp xếp thứ tự ưu tiên lưu xuống NVS và đồng bộ thẳng lên màn hình ESP32.
+* Bổ sung tùy chọn **5 giây** cho tính năng *Tự tắt màn hình* trên cả ESP32 và Web Dashboard.

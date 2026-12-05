@@ -7,273 +7,531 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>TS-ESP32-S3 Control Panel</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>TS-ESP32-S3 Dashboard</title>
 <style>
-:root{--bg:#0d1117;--card:#161b22;--bd:#30363d;--tx:#e6edf3;--mut:#8b949e;--ac:#58a6ff;--ok:#3fb950;--warn:#d29922;--err:#f85149}
-*{box-sizing:border-box}
-body{margin:0;padding:14px;font-family:system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--tx)}
-h1{margin:0 0 12px;font-size:20px;display:flex;justify-content:space-between;align-items:center}
-.badge{font-size:12px;padding:3px 8px;border-radius:99px;background:#21262d;border:1px solid var(--bd);color:var(--ac)}
-.badge.ok{color:var(--ok);border-color:#238636}
-.badge.err{color:var(--err);border-color:#da3633}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:12px}
-.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:12px}
-.card h2{margin:0 0 10px;font-size:14px;color:var(--ac);text-transform:uppercase;letter-spacing:.5px;display:flex;justify-content:space-between;align-items:center}
-.row{display:flex;justify-content:space-between;align-items:center;margin:6px 0;gap:8px;font-size:14px}
-.val{font-weight:600}
-input,select,button{background:#0d1117;color:var(--tx);border:1px solid var(--bd);border-radius:6px;padding:6px 10px;font-size:13px}
-input[type=range]{padding:0;flex:1}
-input[type=text],input[type=password],input[type=file]{width:100%}
-button{background:#21262d;cursor:pointer;font-weight:600}
-button:hover{border-color:var(--ac)}
-button:disabled{opacity:.5;cursor:not-allowed}
-button.pri{background:#1f6feb;border-color:#1f6feb;color:#fff}
-button.ok{background:#238636;border-color:#238636;color:#fff}
-button.err{background:#da3633;border-color:#da3633;color:#fff}
-button.sm{padding:3px 7px;font-size:11px}
-.btns{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
-.ent{display:flex;justify-content:space-between;align-items:center;padding:6px 8px;background:#0d1117;border:1px solid var(--bd);border-radius:6px;margin:5px 0;font-size:13px;gap:8px}
-.mut{color:var(--mut);font-size:12px}
-.prog{width:100%;height:10px;background:#0d1117;border:1px solid var(--bd);border-radius:99px;overflow:hidden;margin-top:8px}
+:root{
+  --bg:#0b0f17;--surf:#121823;--elev:#1a2232;--bd:rgba(255,255,255,.08);
+  --tx:#e8eef8;--mut:#8c9ab5;--ac:#38bdf8;--ac-bg:rgba(56,189,248,.14);
+  --ok:#22c55e;--ok-bg:rgba(34,197,94,.15);--warn:#f59e0b;--warn-bg:rgba(245,158,11,.15);
+  --err:#ef4444;--err-bg:rgba(239,68,68,.15);--r:14px;--r-sm:10px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;font-size:14px;line-height:1.45}
+.app{display:flex;min-height:100vh}
+/* Sidebar */
+.side{width:232px;background:var(--surf);border-right:1px solid var(--bd);padding:18px 12px;display:flex;flex-direction:column;position:fixed;inset:0 auto 0 0;z-index:20}
+.brand{display:flex;align-items:center;gap:10px;padding:4px 10px 16px;border-bottom:1px solid var(--bd);margin-bottom:14px}
+.brand-ic{width:34px;height:34px;border-radius:10px;background:var(--ac-bg);color:var(--ac);display:grid;place-items:center;flex-shrink:0}
+.brand-t{font-weight:700;font-size:15px;letter-spacing:-.2px}
+.brand-s{font-size:11px;color:var(--mut)}
+.nav{display:flex;flex-direction:column;gap:4px;flex:1}
+.nav button{display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;border:none;border-radius:var(--r-sm);background:transparent;color:var(--mut);font-size:14px;font-weight:500;cursor:pointer;text-align:left;transition:background .15s,color .15s}
+.nav button:hover{background:rgba(255,255,255,.04);color:var(--tx)}
+.nav button.act{background:var(--ac-bg);color:var(--ac);font-weight:600}
+.nav svg{width:18px;height:18px;flex-shrink:0}
+.side-foot{padding:12px 10px 4px;border-top:1px solid var(--bd);font-size:12px;color:var(--mut);display:flex;align-items:center;justify-content:space-between}
+/* Topbar (mobile + desktop header) */
+.main{flex:1;margin-left:232px;padding:24px 28px 40px;max-width:1180px;width:100%}
+.hdr{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px;flex-wrap:wrap}
+.hdr h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-.3px}
+.hdr-sub{font-size:13px;color:var(--mut);margin-top:2px}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:99px;font-size:12px;font-weight:600;background:var(--elev);color:var(--mut);border:1px solid var(--bd);white-space:nowrap}
+.pill.ok{background:var(--ok-bg);color:var(--ok);border-color:rgba(34,197,94,.28)}
+.pill.warn{background:var(--warn-bg);color:var(--warn);border-color:rgba(245,158,11,.28)}
+.pill.err{background:var(--err-bg);color:var(--err);border-color:rgba(239,68,68,.28)}
+.pill.ac{background:var(--ac-bg);color:var(--ac);border-color:rgba(56,189,248,.28)}
+.dot{width:7px;height:7px;border-radius:50%;background:currentColor}
+/* Sections & Cards */
+.sec{display:none}.sec.act{display:block}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:18px}
+.kpi{background:var(--surf);border:1px solid var(--bd);border-radius:var(--r);padding:16px}
+.kpi-top{display:flex;align-items:center;justify-content:space-between;color:var(--mut);font-size:12px;font-weight:500;margin-bottom:8px}
+.kpi-val{font-size:20px;font-weight:700;letter-spacing:-.3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kpi-sub{font-size:12px;color:var(--mut);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.card{background:var(--surf);border:1px solid var(--bd);border-radius:var(--r);padding:18px;margin-bottom:16px}
+.grid2 .card,.grid3 .card{margin-bottom:0}
+.card-h{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+.card-t{font-size:15px;font-weight:600;margin:0}
+.card-s{font-size:12px;color:var(--mut);margin-top:2px}
+/* Rows & Form controls */
+.kv{display:flex;align-items:center;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--bd);gap:12px}
+.kv:last-child{border-bottom:none}
+.kv-l{color:var(--mut);font-size:13px}
+.kv-v{font-weight:600;text-align:right}
+.field{margin-bottom:12px}
+.field label{display:block;font-size:12px;color:var(--mut);margin-bottom:6px;font-weight:500}
+input[type=text],input[type=password],input[type=file],select{width:100%;background:var(--bg);color:var(--tx);border:1px solid var(--bd);border-radius:var(--r-sm);padding:10px 12px;font-size:14px;outline:none;transition:border-color .15s}
+input:focus,select:focus{border-color:var(--ac)}
+input[type=range]{width:100%;accent-color:var(--ac);cursor:pointer}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 14px;min-height:38px;border-radius:var(--r-sm);border:1px solid var(--bd);background:var(--elev);color:var(--tx);font-size:13px;font-weight:600;cursor:pointer;transition:background .15s,border-color .15s,opacity .15s}
+.btn:hover{border-color:rgba(255,255,255,.22);background:#232d42}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.pri{background:#0284c7;border-color:#0284c7;color:#fff}
+.btn.pri:hover{background:#0369a1}
+.btn.ok{background:#16a34a;border-color:#16a34a;color:#fff}
+.btn.ok:hover{background:#15803d}
+.btn.err{background:var(--err-bg);border-color:rgba(239,68,68,.35);color:var(--err)}
+.btn.err:hover{background:rgba(239,68,68,.24)}
+.btn.sm{padding:6px 10px;min-height:32px;font-size:12px}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+/* HA Entity Cards */
+.ent-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
+.ent-list{display:flex;flex-direction:column;gap:8px}
+.ent{background:var(--elev);border:1px solid var(--bd);border-radius:var(--r-sm);padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:12px;transition:border-color .15s,background .15s,opacity .15s}
+.ent.on{border-color:rgba(34,197,94,.4);background:rgba(34,197,94,.08)}
+.ent.draggable{cursor:grab}
+.ent.drag{opacity:.4}
+.ent.over{border-color:var(--ac);border-style:dashed;background:var(--ac-bg)}
+.grip{color:var(--mut);font-size:15px;line-height:1;cursor:grab;user-select:none;padding:2px;flex-shrink:0}
+.ord{width:24px;height:24px;border-radius:6px;background:var(--bg);border:1px solid var(--bd);color:var(--mut);font-size:11px;font-weight:700;display:grid;place-items:center;flex-shrink:0}
+.ent-i{min-width:0;flex:1}
+.ent-n{font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ent-id{font-size:11px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.ent-act{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.tog{min-width:56px;height:32px;border-radius:99px;border:1px solid var(--bd);background:var(--bg);color:var(--mut);font-size:12px;font-weight:700;cursor:pointer;padding:0 12px}
+.tog.on{background:var(--ok);border-color:var(--ok);color:#052e16}
+.ico-btn{width:30px;height:30px;border-radius:8px;border:1px solid var(--bd);background:transparent;color:var(--mut);cursor:pointer;display:grid;place-items:center;font-size:12px}
+.ico-btn:hover{color:var(--err);border-color:rgba(239,68,68,.4)}
+/* HA Catalog Picker */
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.chip{padding:5px 11px;border-radius:99px;font-size:12px;font-weight:500;background:var(--elev);border:1px solid var(--bd);color:var(--mut);cursor:pointer}
+.chip.act{background:var(--ac-bg);border-color:rgba(56,189,248,.4);color:var(--ac);font-weight:600}
+.scroll{max-height:300px;overflow-y:auto;border:1px solid var(--bd);border-radius:var(--r-sm);background:var(--bg)}
+.pick-row{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--bd);cursor:pointer;transition:background .12s}
+.pick-row:last-child{border-bottom:none}
+.pick-row:hover{background:rgba(255,255,255,.03)}
+.pick-row.sel{background:rgba(56,189,248,.07)}
+.pick-row input[type=checkbox]{width:18px;height:18px;accent-color:var(--ac);cursor:pointer;flex-shrink:0}
+/* Sensors */
+.metric{background:var(--elev);border:1px solid var(--bd);border-radius:var(--r-sm);padding:16px}
+.metric-l{font-size:12px;color:var(--mut);margin-bottom:6px}
+.metric-v{font-size:28px;font-weight:700;letter-spacing:-.5px}
+.metric-u{font-size:14px;color:var(--mut);font-weight:500;margin-left:4px}
+.axis{margin:10px 0}
+.axis-h{display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px}
+.bar-bg{height:8px;background:var(--bg);border-radius:99px;overflow:hidden;border:1px solid var(--bd)}
+.bar-f{height:100%;background:var(--ac);border-radius:99px;transition:width .25s}
+/* Wi-Fi List */
+.w-row{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-bottom:1px solid var(--bd);cursor:pointer;gap:10px}
+.w-row:last-child{border-bottom:none}
+.w-row:hover{background:rgba(255,255,255,.03)}
+.sig{font-family:monospace;font-size:13px;font-weight:700}
+.sig-hi{color:var(--ok)}.sig-md{color:var(--warn)}.sig-lo{color:var(--err)}
+/* Progress & Toast */
+.prog{width:100%;height:10px;background:var(--bg);border:1px solid var(--bd);border-radius:99px;overflow:hidden;margin-top:10px}
 .prog>div{height:100%;width:0;background:var(--ok);transition:width .2s}
-.chg{color:var(--warn)}
-.full{color:var(--ok)}
-.errtx{color:var(--err)}
-.oktx{color:var(--ok)}
-.box{background:#0d1117;border:1px solid var(--bd);border-radius:8px;padding:8px;margin:8px 0}
-.scroll{max-height:220px;overflow-y:auto;margin-top:6px}
-.witem{display:flex;justify-content:space-between;align-items:center;padding:6px 8px;border-bottom:1px solid #21262d;cursor:pointer;font-size:13px;gap:8px}
-.witem:last-child{border-bottom:none}
-.witem:hover{background:#161b22}
-.sig{font-family:monospace;font-size:12px;white-space:nowrap}
-.sig-hi{color:var(--ok)}
-.sig-md{color:var(--warn)}
-.sig-lo{color:var(--err)}
-.pitem{display:flex;align-items:center;gap:8px;padding:5px 6px;border-bottom:1px solid #21262d;font-size:12px;cursor:pointer}
-.pitem:last-child{border-bottom:none}
-.pitem:hover{background:#161b22}
-.pitem input[type=checkbox]{width:auto;margin:0;accent-color:var(--ac)}
-.pills{display:flex;gap:4px;flex-wrap:wrap;margin:6px 0}
-.pill{padding:2px 7px;border-radius:99px;font-size:11px;background:#21262d;border:1px solid var(--bd);color:var(--mut);cursor:pointer}
-.pill.act{background:#1f6feb;border-color:#1f6feb;color:#fff}
+.toast{position:fixed;right:20px;bottom:20px;background:var(--elev);color:var(--tx);border:1px solid var(--bd);padding:11px 16px;border-radius:var(--r-sm);font-size:13px;font-weight:500;box-shadow:0 8px 24px rgba(0,0,0,.45);opacity:0;transform:translateY(8px);pointer-events:none;transition:opacity .2s,transform .2s;z-index:100;max-width:340px}
+.toast.show{opacity:1;transform:translateY(0)}
+.toast.ok{border-color:rgba(34,197,94,.45);color:var(--ok)}
+.toast.err{border-color:rgba(239,68,68,.45);color:var(--err)}
+.mut{color:var(--mut);font-size:12px}
+/* Mobile Bottom Nav */
+.bnav{display:none}
+@media(max-width:960px){.kpis{grid-template-columns:repeat(2,1fr)}.grid2,.grid3{grid-template-columns:1fr}}
+@media(max-width:768px){
+  .side{display:none}
+  .main{margin-left:0;padding:16px 14px 86px}
+  .hdr h1{font-size:19px}
+  .bnav{display:flex;position:fixed;inset:auto 0 0 0;background:var(--surf);border-top:1px solid var(--bd);z-index:30;padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+  .bnav button{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;border:none;background:transparent;color:var(--mut);font-size:11px;font-weight:500;padding:6px 2px;cursor:pointer}
+  .bnav button.act{color:var(--ac);font-weight:600}
+  .bnav svg{width:20px;height:20px}
+  .toast{left:14px;right:14px;bottom:76px;max-width:none}
+}
 </style>
 </head>
 <body>
-<h1><span>TS-ESP32-S3 Bảng điều khiển</span><span id="topBadge" class="badge">Đang kết nối...</span></h1>
-<div class="grid">
+<div class="app">
 
-<div class="card">
-  <h2>Hệ thống &amp; Nguồn</h2>
-  <div class="row"><span>Đồng hồ</span><span id="clk" class="val">--</span></div>
-  <div class="row"><span>Pin / Sạc</span><span id="pwr" class="val">--</span></div>
-  <div class="row"><span>Wi-Fi</span><span id="wifi" class="val">--</span></div>
-  <div class="row"><span>RAM trống / Hoạt động</span><span id="sys" class="val">--</span></div>
-  <div class="btns">
-    <button onclick="post('/api/wifi',{ntp:true})">Đồng bộ giờ NTP</button>
-    <button class="err" onclick="if(confirm('Khởi động lại ESP32?'))post('/api/system',{reboot:true})">Khởi động lại</button>
-  </div>
-</div>
-
-<div class="card">
-  <h2>Cảm biến (Trực tiếp)</h2>
-  <div class="row"><span>Nhiệt độ (BMP280)</span><span id="temp" class="val">--</span></div>
-  <div class="row"><span>Áp suất (BMP280)</span><span id="press" class="val">--</span></div>
-  <div class="row"><span>Gia tốc QMI8658 (g)</span><span id="acc" class="val">--</span></div>
-  <div class="row"><span>Con quay QMI8658 (dps)</span><span id="gyr" class="val">--</span></div>
-</div>
-
-<div class="card">
-  <h2>Màn hình, Xoay &amp; Tự tắt</h2>
-  <div class="row"><span>Độ sáng (<b id="blVal">80</b>%)</span><input id="bl" type="range" min="10" max="100" step="10" onchange="post('/api/display',{brightness:+this.value})"></div>
-  <div class="row"><span>Xoay màn hình</span>
-    <select id="rot" onchange="post('/api/display',{rotation:+this.value})">
-      <option value="1">Bình thường (0°)</option>
-      <option value="3">Lật ngược (180°)</option>
-    </select>
-  </div>
-  <div class="row"><span>Tự tắt màn hình</span>
-    <select id="scrTo" onchange="post('/api/display',{timeout:+this.value})">
-      <option value="0">Không tắt</option>
-      <option value="15">15 giây</option>
-      <option value="30">30 giây</option>
-      <option value="60">60 giây</option>
-      <option value="120">120 giây</option>
-    </select>
-  </div>
-  <div class="row"><span>Hình nền</span>
-    <select id="wall" onchange="post('/api/display',{wallpaper:+this.value})">
-      <option value="0">Đêm sao</option>
-      <option value="1">Lưới số</option>
-      <option value="2">Hoàng hôn</option>
-      <option value="3">Tối giản</option>
-    </select>
-  </div>
-  <div class="row"><span>Định dạng giờ</span>
-    <select id="clk24" onchange="post('/api/display',{clock24h:this.value==='1'})">
-      <option value="1">24 giờ</option>
-      <option value="0">12 giờ</option>
-    </select>
-  </div>
-  <div class="btns">
-    <button class="ok" onclick="post('/api/display',{wake:true})">Bật màn hình</button>
-    <button onclick="post('/api/display',{sleep:true})">Tắt màn hình</button>
-    <button class="pri" onclick="post('/api/display',{rotation:g('rot').value==='1'?3:1})">Lật 180°</button>
-  </div>
-</div>
-
-<div class="card">
-  <h2>Cập nhật Firmware (OTA)</h2>
-  <div class="mut">Chọn file <code>firmware.bin</code> để nạp không dây qua Wi-Fi (OTA).</div>
-  <div class="row"><input id="otaFile" type="file" accept=".bin"></div>
-  <div class="btns">
-    <button id="otaBtn" class="pri" onclick="uploadOta()">Tải lên &amp; Cập nhật OTA</button>
-  </div>
-  <div class="prog"><div id="otaBar"></div></div>
-  <div id="otaMsg" class="mut" style="margin-top:6px">Sẵn sàng</div>
-</div>
-
-<div class="card">
-  <h2>Motor rung (GPIO15 PWM)</h2>
-  <div class="row"><span>Trạng thái</span>
-    <select id="hapEn" onchange="post('/api/haptic',{enabled:this.value==='1'})">
-      <option value="1">Bật</option><option value="0">Tắt</option>
-    </select>
-  </div>
-  <div class="row"><span>Lực rung (<b id="hapIntVal">80</b>%)</span><input id="hapInt" type="range" min="20" max="100" step="20" onchange="post('/api/haptic',{intensity:+this.value})"></div>
-  <div class="row"><span>Độ dài rung (<b id="hapDurVal">45</b>ms)</span><input id="hapDur" type="range" min="20" max="120" step="20" onchange="post('/api/haptic',{duration:+this.value})"></div>
-  <div class="btns">
-    <button class="pri" onclick="post('/api/haptic',{test:true})">Thử rung</button>
-  </div>
-</div>
-
-<div class="card">
-  <h2>Bluetooth BLE (TS-ESP32-S3)</h2>
-  <div class="row"><span>Trạng thái / ACK</span><span id="bleSt" class="val">--</span></div>
-  <div class="row"><span>Gửi / Nhận gần nhất</span><span id="bleMsg" class="mut">--</span></div>
-  <div class="row"><input id="bleCmd" type="text" placeholder="Nội dung gửi tới điện thoại..."></div>
-  <div class="btns">
-    <button class="ok" onclick="post('/api/ble',{enabled:true})">Bật BLE</button>
-    <button onclick="post('/api/ble',{enabled:false})">Tắt BLE</button>
-    <button class="pri" onclick="post('/api/ble',{send:document.getElementById('bleCmd').value||'PING_WEB'})">Gửi lệnh</button>
-  </div>
-</div>
-
-<div class="card">
-  <h2><span>Home Assistant</span><span id="haCntBadge" class="badge">0/0</span></h2>
-  <div class="row"><span>Trạng thái / WS</span><span id="haSt" class="val">--</span></div>
-  <div id="haDetail" class="mut" style="margin-bottom:6px">--</div>
-  <div class="row"><input id="haUrl" type="text" placeholder="Địa chỉ HA (https://... hoặc http://192.168.1.x:8123)"></div>
-  <div class="row"><input id="haTok" type="password" placeholder="Access Token (để trống nếu giữ token cũ)"></div>
-  <div class="btns">
-    <button class="pri" onclick="saveHa()">Lưu HA</button>
-    <button onclick="haAct({test:true},'Đang kiểm tra kết nối HA...')">Kiểm tra</button>
-    <button onclick="haAct({reload:true},'Đang tải danh sách thiết bị...')">Tải lại</button>
-    <button id="haPickBtn" onclick="togglePicker()">Chọn thiết bị</button>
-  </div>
-  <div id="haMsg" class="mut" style="margin-top:6px"></div>
-
-  <div id="haPicker" class="box" style="display:none">
-    <div class="row" style="margin:0 0 6px">
-      <b style="font-size:12px">Chọn thiết bị kích hoạt (<span id="pickCnt">0</span>/32)</b>
-      <button class="ok sm" onclick="savePicked()">Lưu danh sách</button>
+<!-- Desktop Sidebar -->
+<aside class="side">
+  <div class="brand">
+    <div class="brand-ic">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9z"/></svg>
     </div>
-    <input id="haSearch" type="text" placeholder="Tìm theo tên hoặc entity_id..." oninput="renderPicker()">
-    <div id="haPills" class="pills"></div>
-    <div id="haPickList" class="scroll"><div class="mut">Đang tải...</div></div>
+    <div><div class="brand-t">TS-ESP32-S3</div><div class="brand-s">Bảng điều khiển IoT</div></div>
   </div>
+  <nav class="nav" id="sideNav">
+    <button data-tab="overview" class="act" onclick="go('overview')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Tổng quan</button>
+    <button data-tab="ha" onclick="go('ha')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg>Home Assistant</button>
+    <button data-tab="sensors" onclick="go('sensors')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/></svg>Cảm biến</button>
+    <button data-tab="device" onclick="go('device')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></svg>Thiết bị</button>
+    <button data-tab="settings" onclick="go('settings')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Cài đặt</button>
+  </nav>
+  <div class="side-foot">
+    <span id="sideIp">--</span>
+    <span id="sideHeap">--</span>
+  </div>
+</aside>
 
-  <div class="mut" style="margin-top:8px;font-weight:600">Danh sách đang kích hoạt (hiện trên màn hình ESP32):</div>
-  <div id="haList" style="margin-top:4px"></div>
+<!-- Main Content -->
+<main class="main">
+  <header class="hdr">
+    <div>
+      <h1 id="pageTitle">Tổng quan</h1>
+      <div class="hdr-sub" id="pageClock">Đang đồng bộ thời gian...</div>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px">
+      <span id="topBadge" class="pill"><span class="dot"></span>Đang kết nối...</span>
+    </div>
+  </header>
+
+  <!-- 1. OVERVIEW -->
+  <section id="sec-overview" class="sec act">
+    <div class="kpis">
+      <div class="kpi">
+        <div class="kpi-top"><span>Kết nối Wi-Fi</span><span id="ovWifiSig" class="sig">--</span></div>
+        <div class="kpi-val" id="ovWifiSsid">--</div>
+        <div class="kpi-sub" id="ovWifiSub">IP: --</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-top"><span>Home Assistant</span><span id="ovHaPill" class="pill">--</span></div>
+        <div class="kpi-val" id="ovHaCnt">0 thiết bị</div>
+        <div class="kpi-sub" id="ovHaSub">--</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-top"><span>Pin &amp; Nguồn</span><span id="ovPwrTag" class="mut">--</span></div>
+        <div class="kpi-val" id="ovPwrVal">--</div>
+        <div class="kpi-sub" id="ovPwrSub">--</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-top"><span>Hệ thống</span><span class="mut">ESP32-S3</span></div>
+        <div class="kpi-val" id="ovHeap">-- KB</div>
+        <div class="kpi-sub" id="ovUp">Hoạt động: --</div>
+      </div>
+    </div>
+
+    <div class="grid2">
+      <div class="card">
+        <div class="card-h">
+          <div><div class="card-t">Thiết bị kích hoạt nhanh</div><div class="card-s">Đồng bộ trực tiếp với màn hình ESP32</div></div>
+          <button class="btn sm" onclick="go('ha')">Quản lý</button>
+        </div>
+        <div id="ovHaList" class="ent-grid"><div class="mut">Đang tải...</div></div>
+      </div>
+
+      <div class="card">
+        <div class="card-h">
+          <div><div class="card-t">Môi trường &amp; Tác vụ nhanh</div><div class="card-s">Cảm biến BMP280 và điều khiển màn hình</div></div>
+          <button class="btn sm" onclick="go('sensors')">Chi tiết</button>
+        </div>
+        <div class="grid2" style="gap:10px;margin-bottom:14px">
+          <div class="metric"><div class="metric-l">Nhiệt độ</div><div class="metric-v"><span id="ovTemp">--</span><span class="metric-u">°C</span></div></div>
+          <div class="metric"><div class="metric-l">Áp suất</div><div class="metric-v"><span id="ovPress">--</span><span class="metric-u">hPa</span></div></div>
+        </div>
+        <div class="btns" style="margin-top:0">
+          <button class="btn ok sm" onclick="post('/api/display',{wake:true},'Đã bật màn hình')">Bật màn hình</button>
+          <button class="btn sm" onclick="post('/api/display',{sleep:true},'Đã tắt màn hình')">Tắt màn hình</button>
+          <button class="btn sm" onclick="post('/api/wifi',{ntp:true},'Đã gửi yêu cầu đồng bộ giờ NTP')">Đồng bộ NTP</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. HOME ASSISTANT -->
+  <section id="sec-ha" class="sec">
+    <div class="card">
+      <div class="card-h">
+        <div>
+          <div class="card-t">Trạng thái Home Assistant</div>
+          <div class="card-s" id="haDetail">--</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span id="haPill" class="pill">--</span>
+          <button class="btn sm" onclick="post('/api/ha',{test:true},'Đang kiểm tra kết nối HA...')">Kiểm tra</button>
+          <button class="btn sm pri" onclick="reloadHa()">Tải lại thiết bị</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">
+        <div>
+          <div class="card-t">Thiết bị đang kích hoạt (<span id="haActCnt">0</span>)</div>
+          <div class="card-s">Kéo thả lên/xuống (hoặc bấm ↑ ↓) để sắp xếp thứ tự ưu tiên trên màn hình ESP32</div>
+        </div>
+      </div>
+      <div id="haList" class="ent-list"><div class="mut">Chưa có thiết bị nào được kích hoạt.</div></div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">
+        <div>
+          <div class="card-t">Chọn thiết bị kích hoạt (<span id="pickCnt">0</span>/32)</div>
+          <div class="card-s">Tick chọn các thiết bị thường dùng từ danh sách Home Assistant (<span id="haCatCnt">0</span> thiết bị)</div>
+        </div>
+        <div style="display:flex;gap:8px">
+          <button class="btn sm" onclick="loadCatalog(true)">Làm mới danh sách</button>
+          <button class="btn sm ok" onclick="savePicked()">Lưu danh sách</button>
+        </div>
+      </div>
+      <input id="haSearch" type="text" placeholder="Tìm thiết bị theo tên hoặc entity_id..." oninput="renderPicker()">
+      <div id="haPills" class="chips"></div>
+      <div id="haPickList" class="scroll"><div class="mut" style="padding:14px">Đang tải danh sách thiết bị...</div></div>
+    </div>
+  </section>
+
+  <!-- 3. SENSORS -->
+  <section id="sec-sensors" class="sec">
+    <div class="card">
+      <div class="card-h">
+        <div><div class="card-t">Cảm biến môi trường (BMP280)</div><div class="card-s">Cập nhật tự động mỗi 2 giây</div></div>
+        <span id="bmpBadge" class="pill">--</span>
+      </div>
+      <div class="grid3">
+        <div class="metric"><div class="metric-l">Nhiệt độ</div><div class="metric-v"><span id="sTemp">--</span><span class="metric-u">°C</span></div></div>
+        <div class="metric"><div class="metric-l">Áp suất khí quyển</div><div class="metric-v"><span id="sPress">--</span><span class="metric-u">hPa</span></div></div>
+        <div class="metric"><div class="metric-l">Độ cao ước tính</div><div class="metric-v"><span id="sAlt">--</span><span class="metric-u">m</span></div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">
+        <div><div class="card-t">Cảm biến chuyển động 6 trục (QMI8658C)</div><div class="card-s">Gia tốc kế và con quay hồi chuyển theo 3 trục X / Y / Z</div></div>
+        <span id="qmiBadge" class="pill">--</span>
+      </div>
+      <div class="grid2">
+        <div class="metric">
+          <div class="metric-l">Gia tốc kế (g)</div>
+          <div class="axis"><div class="axis-h"><span>Trục X</span><b id="axVal">--</b></div><div class="bar-bg"><div id="axBar" class="bar-f" style="width:50%"></div></div></div>
+          <div class="axis"><div class="axis-h"><span>Trục Y</span><b id="ayVal">--</b></div><div class="bar-bg"><div id="ayBar" class="bar-f" style="width:50%"></div></div></div>
+          <div class="axis"><div class="axis-h"><span>Trục Z</span><b id="azVal">--</b></div><div class="bar-bg"><div id="azBar" class="bar-f" style="width:50%"></div></div></div>
+        </div>
+        <div class="metric">
+          <div class="metric-l">Con quay hồi chuyển (°/s)</div>
+          <div class="axis"><div class="axis-h"><span>Trục X</span><b id="gxVal">--</b></div><div class="bar-bg"><div id="gxBar" class="bar-f" style="width:50%"></div></div></div>
+          <div class="axis"><div class="axis-h"><span>Trục Y</span><b id="gyVal">--</b></div><div class="bar-bg"><div id="gyBar" class="bar-f" style="width:50%"></div></div></div>
+          <div class="axis"><div class="axis-h"><span>Trục Z</span><b id="gzVal">--</b></div><div class="bar-bg"><div id="gzBar" class="bar-f" style="width:50%"></div></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. DEVICE -->
+  <section id="sec-device" class="sec">
+    <div class="grid2">
+      <div class="card">
+        <div class="card-h"><div><div class="card-t">Thông tin phần cứng &amp; Hệ thống</div><div class="card-s">Trạng thái vận hành trực tiếp</div></div></div>
+        <div class="kv"><span class="kv-l">Thiết bị</span><span class="kv-v">TS-ESP32-S3 (ESP32-S3FH4R2)</span></div>
+        <div class="kv"><span class="kv-l">Firmware</span><span class="kv-v">v1 · Arduino-ESP32 3.1.1 (TLS 1.3)</span></div>
+        <div class="kv"><span class="kv-l">Đồng hồ hệ thống</span><span class="kv-v" id="devClk">--</span></div>
+        <div class="kv"><span class="kv-l">Pin / Nguồn</span><span class="kv-v" id="devPwr">--</span></div>
+        <div class="kv"><span class="kv-l">Bộ nhớ RAM trống</span><span class="kv-v" id="devHeap">--</span></div>
+        <div class="kv"><span class="kv-l">Thời gian hoạt động</span><span class="kv-v" id="devUp">--</span></div>
+        <div class="btns">
+          <button class="btn sm" onclick="post('/api/wifi',{ntp:true},'Đã gửi yêu cầu đồng bộ giờ NTP')">Đồng bộ giờ NTP</button>
+          <button class="btn sm err" onclick="if(confirm('Bạn có chắc muốn khởi động lại ESP32-S3?'))post('/api/system',{reboot:true},'Thiết bị đang khởi động lại...')">Khởi động lại thiết bị</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><div><div class="card-t">Màn hình &amp; Hiển thị</div><div class="card-s">ST7789 1.14&quot; · 240×135 IPS</div></div></div>
+        <div class="field"><label>Độ sáng (<b id="blVal">80</b>%)</label><input id="bl" type="range" min="10" max="100" step="10" onchange="post('/api/display',{brightness:+this.value},'Đã cập nhật độ sáng')"></div>
+        <div class="grid2" style="gap:10px">
+          <div class="field"><label>Xoay màn hình</label><select id="rot" onchange="post('/api/display',{rotation:+this.value},'Đã xoay màn hình')"><option value="1">Bình thường (0°)</option><option value="3">Lật ngược (180°)</option></select></div>
+          <div class="field"><label>Tự tắt màn hình</label><select id="scrTo" onchange="post('/api/display',{timeout:+this.value},'Đã lưu thời gian tắt')"><option value="0">Không tắt</option><option value="5">5 giây</option><option value="15">15 giây</option><option value="30">30 giây</option><option value="60">60 giây</option><option value="120">120 giây</option></select></div>
+          <div class="field"><label>Hình nền</label><select id="wall" onchange="post('/api/display',{wallpaper:+this.value},'Đã đổi hình nền')"><option value="0">Đêm sao</option><option value="1">Lưới số</option><option value="2">Hoàng hôn</option><option value="3">Tối giản</option></select></div>
+          <div class="field"><label>Định dạng giờ</label><select id="clk24" onchange="post('/api/display',{clock24h:this.value==='1'},'Đã đổi định dạng giờ')"><option value="1">24 giờ</option><option value="0">12 giờ</option></select></div>
+        </div>
+        <div class="btns" style="margin-top:4px">
+          <button class="btn sm ok" onclick="post('/api/display',{wake:true},'Đã bật màn hình')">Bật màn hình</button>
+          <button class="btn sm" onclick="post('/api/display',{sleep:true},'Đã tắt màn hình')">Tắt màn hình</button>
+          <button class="btn sm pri" onclick="post('/api/display',{rotation:g('rot').value==='1'?3:1},'Đã lật 180°')">Lật 180°</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><div><div class="card-t">Motor rung phản hồi</div><div class="card-s">GPIO15 PWM Haptic</div></div></div>
+        <div class="field"><label>Trạng thái</label><select id="hapEn" onchange="post('/api/haptic',{enabled:this.value==='1'},'Đã cập nhật motor rung')"><option value="1">Bật</option><option value="0">Tắt</option></select></div>
+        <div class="field"><label>Lực rung (<b id="hapIntVal">80</b>%)</label><input id="hapInt" type="range" min="20" max="100" step="20" onchange="post('/api/haptic',{intensity:+this.value},'Đã lưu lực rung')"></div>
+        <div class="field"><label>Độ dài xung (<b id="hapDurVal">45</b> ms)</label><input id="hapDur" type="range" min="20" max="120" step="20" onchange="post('/api/haptic',{duration:+this.value},'Đã lưu độ dài rung')"></div>
+        <div class="btns"><button class="btn sm pri" onclick="post('/api/haptic',{test:true},'Đang rung thử...')">Thử rung</button></div>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><div><div class="card-t">Bluetooth BLE</div><div class="card-s">Tên thiết bị: TS-ESP32-S3</div></div><span id="blePill" class="pill">--</span></div>
+        <div class="kv"><span class="kv-l">Trạng thái / ACK</span><span class="kv-v" id="bleSt">--</span></div>
+        <div class="kv"><span class="kv-l">Gửi / Nhận gần nhất</span><span class="kv-v mut" id="bleMsg">--</span></div>
+        <div class="field" style="margin-top:10px"><label>Gửi lệnh kiểm thử tới điện thoại</label><input id="bleCmd" type="text" placeholder="Nhập nội dung lệnh (mặc định: PING_WEB)"></div>
+        <div class="btns">
+          <button class="btn sm ok" onclick="post('/api/ble',{enabled:true},'Đã bật BLE')">Bật BLE</button>
+          <button class="btn sm" onclick="post('/api/ble',{enabled:false},'Đã tắt BLE')">Tắt BLE</button>
+          <button class="btn sm pri" onclick="post('/api/ble',{send:g('bleCmd').value||'PING_WEB'},'Đã gửi lệnh BLE')">Gửi lệnh</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. SETTINGS -->
+  <section id="sec-settings" class="sec">
+    <div class="grid2">
+      <div class="card">
+        <div class="card-h">
+          <div><div class="card-t">Cấu hình Wi-Fi 2.4GHz</div><div class="card-s">Lưu thông tin mạng vào bộ nhớ NVS</div></div>
+          <span id="wBadge" class="pill">--</span>
+        </div>
+        <div class="metric" style="margin-bottom:12px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+            <div><div class="mut">Đang kết nối</div><div style="font-weight:700;font-size:15px" id="wCurSsid">--</div><div class="mut" id="wCurIp">IP: --</div></div>
+            <div id="wCurSig" class="sig" style="text-align:right">--</div>
+          </div>
+        </div>
+        <div class="btns" style="margin-top:0;margin-bottom:12px">
+          <button id="wScanBtn" class="btn sm pri" onclick="scanWifi()">Quét mạng 2.4GHz</button>
+        </div>
+        <div id="wScanList" class="scroll" style="display:none;margin-bottom:12px"></div>
+        <div class="field"><label>Tên mạng Wi-Fi (SSID 2.4GHz)</label><input id="wSsid" type="text" placeholder="Nhập hoặc chọn từ danh sách quét"></div>
+        <div class="field"><label>Mật khẩu Wi-Fi</label><input id="wPass" type="password" placeholder="Nhập mật khẩu Wi-Fi"></div>
+        <div class="btns"><button class="btn ok" onclick="saveWifi()">Lưu &amp; Kết nối</button></div>
+      </div>
+
+      <div class="card">
+        <div class="card-h">
+          <div><div class="card-t">Cấu hình Home Assistant</div><div class="card-s">Kết nối trực tiếp REST HTTPS/HTTP &amp; WebSocket</div></div>
+          <span id="setHaTok" class="pill">--</span>
+        </div>
+        <div class="field"><label>Địa chỉ Home Assistant (URL)</label><input id="haUrl" type="text" placeholder="https://domain-cua-ban hoặc http://192.168.1.x:8123"></div>
+        <div class="field"><label>Long-Lived Access Token</label><input id="haTok" type="password" placeholder="Để trống nếu giữ nguyên token đang lưu"></div>
+        <div class="mut" id="setHaDetail" style="margin-bottom:12px">--</div>
+        <div class="btns">
+          <button class="btn pri" onclick="saveHa()">Lưu cấu hình HA</button>
+          <button class="btn" onclick="post('/api/ha',{test:true},'Đang kiểm tra kết nối HA...')">Kiểm tra kết nối</button>
+          <button class="btn" onclick="reloadHa()">Tải lại thiết bị</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <div class="card-h">
+        <div><div class="card-t">Cập nhật Firmware không dây (OTA)</div><div class="card-s">Chọn file <code>firmware.bin</code> để nạp qua Wi-Fi mà không cần cáp USB</div></div>
+      </div>
+      <div class="field"><input id="otaFile" type="file" accept=".bin"></div>
+      <div class="btns" style="margin-top:0"><button id="otaBtn" class="btn pri" onclick="uploadOta()">Tải lên &amp; Cập nhật OTA</button></div>
+      <div class="prog"><div id="otaBar"></div></div>
+      <div id="otaMsg" class="mut" style="margin-top:8px">Sẵn sàng</div>
+    </div>
+  </section>
+</main>
+
+<!-- Mobile Bottom Navigation -->
+<nav class="bnav" id="botNav">
+  <button data-tab="overview" class="act" onclick="go('overview')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Tổng quan</button>
+  <button data-tab="ha" onclick="go('ha')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg>HA</button>
+  <button data-tab="sensors" onclick="go('sensors')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/></svg>Cảm biến</button>
+  <button data-tab="device" onclick="go('device')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></svg>Thiết bị</button>
+  <button data-tab="settings" onclick="go('settings')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Cài đặt</button>
+</nav>
 </div>
 
-<div class="card">
-  <h2><span>Wi-Fi 2.4GHz (NVS)</span><span id="wBadge" class="badge">--</span></h2>
-  <div id="wCurBox" class="box">
-    <div class="row" style="margin:0"><span>Đang kết nối</span><span id="wCurSsid" class="val">--</span></div>
-    <div class="row" style="margin:4px 0 0"><span class="mut" id="wCurIp">IP: --</span><span id="wCurSig" class="sig">--</span></div>
-  </div>
-  <div class="btns" style="margin-top:0;margin-bottom:6px">
-    <button id="wScanBtn" class="pri" onclick="scanWifi()">Quét Wi-Fi 2.4GHz</button>
-  </div>
-  <div id="wScanList" class="box scroll" style="display:none"></div>
-  <div class="row"><input id="wSsid" type="text" placeholder="Tên mạng Wi-Fi 2.4GHz (SSID)"></div>
-  <div class="row"><input id="wPass" type="password" placeholder="Mật khẩu Wi-Fi"></div>
-  <div class="btns">
-    <button class="ok" onclick="saveWifi()">Lưu &amp; Kết nối</button>
-  </div>
-  <div id="wMsg" class="mut" style="margin-top:6px"></div>
-</div>
+<div id="toast" class="toast"></div>
 
-</div>
 <script>
 const g=id=>document.getElementById(id);
 const esc=s=>String(s||'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
-let busy=false, otaRunning=false, pickerOpen=false;
-let haCatalog=[], haPicked=new Set(), haDomFilter='all';
+const TITLES={overview:'Tổng quan',ha:'Home Assistant',sensors:'Cảm biến',device:'Thiết bị',settings:'Cài đặt'};
+let curTab='overview', busy=false, otaRunning=false, catLoaded=false, dragging=false, dragIdx=-1;
+let haCatalog=[], haPicked=new Set(), haActive=[], haDomFilter='all', toastTimer=null;
+
+function toast(msg,type=''){
+  const el=g('toast');
+  el.textContent=msg;
+  el.className='toast show '+(type||'');
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>el.className='toast',2800);
+}
+
+function go(tab){
+  curTab=tab;
+  g('pageTitle').textContent=TITLES[tab]||'Tổng quan';
+  document.querySelectorAll('.sec').forEach(s=>s.classList.toggle('act',s.id==='sec-'+tab));
+  document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('act',b.dataset.tab===tab));
+  if(tab==='ha' && !catLoaded) loadCatalog(false);
+}
+
+function fmtUp(sec){
+  sec=Math.max(0,Math.floor(sec||0));
+  const d=Math.floor(sec/86400), h=Math.floor((sec%86400)/3600), m=Math.floor((sec%3600)/60), s=sec%60;
+  if(d>0) return d+'n '+h+'g '+m+'p';
+  if(h>0) return h+'g '+m+'p';
+  if(m>0) return m+'p '+s+'s';
+  return s+' giây';
+}
 
 function sigInfo(rssi){
   if(!rssi||rssi===0) return {bars:'----',cls:'mut',txt:'--'};
-  if(rssi>=-55) return {bars:'▂▄▆█',cls:'sig-hi',txt:rssi+'dBm (Rất mạnh)'};
-  if(rssi>=-67) return {bars:'▂▄▆_',cls:'sig-hi',txt:rssi+'dBm (Tốt)'};
-  if(rssi>=-78) return {bars:'▂▄__',cls:'sig-md',txt:rssi+'dBm (Trung bình)'};
-  return {bars:'▂___',cls:'sig-lo',txt:rssi+'dBm (Yếu)'};
+  if(rssi>=-55) return {bars:'▂▄▆█',cls:'sig-hi',txt:rssi+' dBm · Rất mạnh'};
+  if(rssi>=-67) return {bars:'▂▄▆_',cls:'sig-hi',txt:rssi+' dBm · Tốt'};
+  if(rssi>=-78) return {bars:'▂▄__',cls:'sig-md',txt:rssi+' dBm · Trung bình'};
+  return {bars:'▂___',cls:'sig-lo',txt:rssi+' dBm · Yếu'};
 }
 
-async function post(url,body){
+function setPill(id,text,cls){
+  const el=g(id);
+  if(!el) return;
+  el.className='pill '+(cls||'');
+  el.innerHTML='<span class="dot"></span>'+esc(text);
+}
+
+async function post(url,body,okMsg){
   try{
     const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-    setTimeout(refresh,300);
-    return r.ok;
-  }catch(e){console.error(e);return false;}
+    if(r.ok){
+      if(okMsg) toast(okMsg,'ok');
+      setTimeout(refresh,280);
+      return true;
+    }
+    toast('Thao tác thất bại (HTTP '+r.status+')','err');
+    return false;
+  }catch(e){
+    toast('Không thể kết nối tới ESP32','err');
+    return false;
+  }
 }
 
 async function saveHa(){
   const url=g('haUrl').value.trim();
   const tok=g('haTok').value.trim();
-  if(!url){g('haMsg').textContent='Vui lòng nhập HA URL!';return;}
+  if(!url){toast('Vui lòng nhập địa chỉ Home Assistant','err');return;}
   const b={url};
   if(tok) b.token=tok;
-  g('haMsg').textContent='Đang lưu cấu hình & kết nối lại HA...';
-  const ok=await post('/api/ha',b);
-  g('haTok').value='';
-  g('haMsg').textContent=ok?'Đã lưu HA vào NVS! Đang thử kết nối...':'Lỗi gửi cấu hình!';
+  const ok=await post('/api/ha',b,'Đã lưu cấu hình HA, đang kết nối lại...');
+  if(ok){g('haTok').value='';catLoaded=false;}
 }
 
-async function haAct(body,msg){
-  g('haMsg').textContent=msg;
-  await post('/api/ha',body);
+async function reloadHa(){
+  catLoaded=false;
+  const ok=await post('/api/ha',{reload:true},'Đang tải danh sách thiết bị từ HA...');
+  if(ok && curTab==='ha') setTimeout(()=>loadCatalog(true),1500);
 }
 
-async function togglePicker(){
-  pickerOpen=!pickerOpen;
-  g('haPicker').style.display=pickerOpen?'block':'none';
-  if(pickerOpen) await loadCatalog();
-}
-
-async function loadCatalog(){
-  g('haPickList').innerHTML='<div class="mut">Đang tải danh sách thiết bị từ ESP32...</div>';
+async function loadCatalog(showToast){
+  g('haPickList').innerHTML='<div class="mut" style="padding:14px">Đang tải danh sách thiết bị...</div>';
   try{
     const r=await fetch('/api/ha/catalog');
     const d=await r.json();
     haCatalog=d.items||[];
     haPicked=new Set(haCatalog.filter(x=>x.selected).map(x=>x.id));
+    catLoaded=true;
     renderPills();
     renderPicker();
+    if(showToast) toast('Đã tải '+haCatalog.length+' thiết bị từ HA','ok');
   }catch(e){
-    g('haPickList').innerHTML='<div class="errtx">Lỗi tải danh sách!</div>';
+    g('haPickList').innerHTML='<div class="mut" style="padding:14px;color:var(--err)">Lỗi tải danh sách thiết bị!</div>';
   }
 }
 
 function renderPills(){
   const doms=['all',...new Set(haCatalog.map(x=>x.domain))];
-  g('haPills').innerHTML=doms.map(dm=>`<span class="pill ${haDomFilter===dm?'act':''}" onclick="haDomFilter='${dm}';renderPills();renderPicker()">${dm==='all'?'Tất cả ('+haCatalog.length+')':dm}</span>`).join('');
+  g('haPills').innerHTML=doms.map(dm=>`<span class="chip ${haDomFilter===dm?'act':''}" onclick="haDomFilter='${dm}';renderPills();renderPicker()">${dm==='all'?'Tất cả ('+haCatalog.length+')':dm}</span>`).join('');
 }
 
 function renderPicker(){
   g('pickCnt').textContent=haPicked.size;
   if(!haCatalog.length){
-    g('haPickList').innerHTML='<div class="mut">Chưa có thiết bị nào từ HA. Bấm Reload trước.</div>';
+    g('haPickList').innerHTML='<div class="mut" style="padding:14px">Chưa có thiết bị nào. Bấm <b>Tải lại thiết bị</b> trước.</div>';
     return;
   }
   const q=(g('haSearch').value||'').trim().toLowerCase();
@@ -283,44 +541,74 @@ function renderPicker(){
     return true;
   });
   if(!list.length){
-    g('haPickList').innerHTML='<div class="mut">Không khớp thiết bị nào.</div>';
+    g('haPickList').innerHTML='<div class="mut" style="padding:14px">Không tìm thấy thiết bị phù hợp.</div>';
     return;
   }
   g('haPickList').innerHTML=list.map(x=>{
-    const chk=haPicked.has(x.id)?'checked':'';
-    return `<label class="pitem"><input type="checkbox" ${chk} onchange="onPickChange('${esc(x.id)}',this.checked)"><div style="flex:1;min-width:0"><b>${esc(x.name)}</b><div class="mut" style="overflow:hidden;text-overflow:ellipsis">${esc(x.id)} · ${esc(x.state)}</div></div></label>`;
+    const sel=haPicked.has(x.id);
+    return `<label class="pick-row ${sel?'sel':''}"><input type="checkbox" ${sel?'checked':''} onchange="onPickChange('${esc(x.id)}',this.checked)"><div class="ent-i"><div class="ent-n">${esc(x.name)}</div><div class="ent-id">${esc(x.id)}</div></div><span class="pill ${sel?'ac':''}">${sel?'Kích hoạt':esc(x.state)}</span></label>`;
   }).join('');
 }
 
 function onPickChange(id,checked){
   if(checked){
-    if(haPicked.size>=32){alert('Tối đa 32 thiết bị kích hoạt!');renderPicker();return;}
+    if(haPicked.size>=32){toast('Tối đa 32 thiết bị kích hoạt!','err');renderPicker();return;}
     haPicked.add(id);
   }else{
     haPicked.delete(id);
   }
-  g('pickCnt').textContent=haPicked.size;
+  renderPicker();
 }
 
 async function savePicked(){
-  const ids=[...haPicked];
-  g('haMsg').textContent='Đang lưu '+ids.length+' thiết bị kích hoạt...';
-  const ok=await post('/api/ha',{select:ids});
-  g('haMsg').textContent=ok?('Đã lưu '+ids.length+' thiết bị kích hoạt vào NVS!'):'Lưu thất bại!';
-  if(ok){pickerOpen=false;g('haPicker').style.display='none';}
+  const keep=haActive.map(e=>e.id).filter(id=>haPicked.has(id));
+  const added=[...haPicked].filter(id=>!keep.includes(id));
+  const ids=[...keep,...added];
+  const ok=await post('/api/ha',{select:ids},'Đã lưu '+ids.length+' thiết bị kích hoạt!');
+  if(ok) renderPicker();
+}
+
+async function reorderActive(from,to){
+  if(from===to||from<0||to<0||from>=haActive.length||to>=haActive.length) return;
+  const [moved]=haActive.splice(from,1);
+  haActive.splice(to,0,moved);
+  renderEntities(haActive,'haList',true);
+  renderEntities(haActive,'ovHaList',false);
+  await post('/api/ha',{select:haActive.map(e=>e.id)},'Đã lưu thứ tự hiển thị!');
+}
+
+function onDragStart(e,i){
+  dragging=true;dragIdx=i;
+  e.currentTarget.classList.add('drag');
+  e.dataTransfer.effectAllowed='move';
+  e.dataTransfer.setData('text/plain',String(i));
+}
+function onDragOver(e){
+  e.preventDefault();
+  e.dataTransfer.dropEffect='move';
+  e.currentTarget.classList.add('over');
+}
+function onDragLeave(e){e.currentTarget.classList.remove('over');}
+function onDragEnd(e){
+  dragging=false;dragIdx=-1;
+  document.querySelectorAll('.ent.drag,.ent.over').forEach(x=>x.classList.remove('drag','over'));
+}
+function onDrop(e,to){
+  e.preventDefault();
+  e.currentTarget.classList.remove('over');
+  const from=dragIdx;
+  dragging=false;dragIdx=-1;
+  reorderActive(from,to);
 }
 
 async function unpickOne(id){
-  await post('/api/ha',{pick:{id,enabled:false}});
-  haPicked.delete(id);
-  if(pickerOpen) renderPicker();
+  const ok=await post('/api/ha',{pick:{id,enabled:false}},'Đã bỏ thiết bị khỏi danh sách kích hoạt');
+  if(ok){haPicked.delete(id);if(catLoaded) renderPicker();}
 }
 
 async function scanWifi(){
   const btn=g('wScanBtn');
-  btn.disabled=true;
-  btn.textContent='Đang quét 2.4GHz...';
-  g('wMsg').textContent='Đang quét các mạng Wi-Fi 2.4GHz gần nhất...';
+  btn.disabled=true;btn.textContent='Đang quét 2.4GHz...';
   try{
     const r=await fetch('/api/wifi/scan');
     const d=await r.json();
@@ -328,109 +616,166 @@ async function scanWifi(){
     const el=g('wScanList');
     el.style.display='block';
     if(!nets.length){
-      el.innerHTML='<div class="mut">Không tìm thấy mạng Wi-Fi 2.4GHz nào.</div>';
+      el.innerHTML='<div class="mut" style="padding:12px">Không tìm thấy mạng Wi-Fi 2.4GHz nào.</div>';
     }else{
       el.innerHTML=nets.map(n=>{
         const s=sigInfo(n.rssi);
-        const lock=n.sec?'🔒':'🔓';
-        const tag=n.connected?' <span class="badge ok" style="font-size:10px;padding:1px 6px">CONNECTED</span>':'';
-        return `<div class="witem" onclick="pickWifi('${esc(n.ssid)}')"><div><b>${esc(n.ssid)}</b>${tag}<div class="mut">${lock} CH ${n.ch} · ${n.rssi}dBm</div></div><span class="sig ${s.cls}">${s.bars}</span></div>`;
+        const tag=n.connected?' <span class="pill ok" style="padding:2px 7px;font-size:10px">Đang nối</span>':'';
+        return `<div class="w-row" onclick="pickWifi('${esc(n.ssid)}')"><div><div style="font-weight:600">${esc(n.ssid)}${tag}</div><div class="mut">${n.sec?'Có mật khẩu':'Mở'} · Kênh ${n.ch} · ${n.rssi} dBm</div></div><span class="sig ${s.cls}">${s.bars}</span></div>`;
       }).join('');
+      toast('Tìm thấy '+nets.length+' mạng Wi-Fi 2.4GHz','ok');
     }
-    g('wMsg').textContent='Tìm thấy '+nets.length+' mạng 2.4GHz. Bấm vào mạng để chọn SSID.';
-  }catch(e){
-    g('wMsg').textContent='Lỗi quét Wi-Fi!';
-  }
-  btn.disabled=false;
-  btn.textContent='Scan Wi-Fi 2.4GHz';
+  }catch(e){toast('Lỗi quét Wi-Fi!','err');}
+  btn.disabled=false;btn.textContent='Quét mạng 2.4GHz';
 }
 
 function pickWifi(ssid){
   g('wSsid').value=ssid;
   g('wPass').focus();
-  g('wMsg').textContent='Đã chọn SSID "'+ssid+'". Nhập mật khẩu rồi bấm Save & Connect.';
+  toast('Đã chọn SSID: '+ssid,'ok');
 }
 
 async function saveWifi(){
-  const ssid=g('wSsid').value.trim();
-  const pass=g('wPass').value;
-  if(!ssid){g('wMsg').textContent='Vui lòng nhập hoặc chọn Wi-Fi SSID!';return;}
-  g('wMsg').textContent='Đang lưu & kết nối tới "'+ssid+'"...';
-  await post('/api/wifi',{ssid,pass});
+  const ssid=g('wSsid').value.trim(), pass=g('wPass').value;
+  if(!ssid){toast('Vui lòng nhập hoặc chọn tên mạng Wi-Fi','err');return;}
+  await post('/api/wifi',{ssid,pass},'Đang lưu & kết nối tới '+ssid+'...');
 }
 
 function uploadOta(){
   const f=g('otaFile').files[0];
-  if(!f){alert('Chọn file firmware.bin trước!');return;}
-  if(!f.name.endsWith('.bin')){alert('Chỉ hỗ trợ file .bin!');return;}
-  otaRunning=true;
-  g('otaBtn').disabled=true;
-  g('otaBar').style.width='0%';
-  g('otaMsg').textContent='Uploading '+f.name+' ('+Math.round(f.size/1024)+' KB)...';
-  const fd=new FormData();
-  fd.append('firmware',f,f.name);
-  const xhr=new XMLHttpRequest();
-  xhr.open('POST','/api/ota',true);
+  if(!f){toast('Vui lòng chọn file firmware.bin trước','err');return;}
+  if(!f.name.endsWith('.bin')){toast('Chỉ hỗ trợ file định dạng .bin','err');return;}
+  if(!confirm('Bắt đầu nạp firmware "'+f.name+'" ('+Math.round(f.size/1024)+' KB) qua OTA?')) return;
+  otaRunning=true;g('otaBtn').disabled=true;g('otaBar').style.width='0%';
+  g('otaMsg').textContent='Đang tải lên '+f.name+' ('+Math.round(f.size/1024)+' KB)...';
+  const fd=new FormData();fd.append('firmware',f,f.name);
+  const xhr=new XMLHttpRequest();xhr.open('POST','/api/ota',true);
   xhr.upload.onprogress=e=>{
     if(e.lengthComputable){
       const p=Math.round((e.loaded/e.total)*100);
       g('otaBar').style.width=p+'%';
-      g('otaMsg').textContent='Uploading: '+p+'%';
+      g('otaMsg').textContent='Đang tải lên: '+p+'%';
     }
   };
   xhr.onload=()=>{
     if(xhr.status===200){
       g('otaBar').style.width='100%';
-      g('otaMsg').textContent='OTA OK! Device rebooting... reloading in 6s';
+      g('otaMsg').textContent='Cập nhật OTA thành công! Thiết bị đang khởi động lại (tự tải lại trang sau 6s)...';
+      toast('Cập nhật OTA thành công!','ok');
       setTimeout(()=>location.reload(),6000);
     }else{
-      g('otaMsg').textContent='OTA FAILED: '+xhr.responseText;
-      g('otaBtn').disabled=false;
-      otaRunning=false;
+      g('otaMsg').textContent='OTA thất bại: '+xhr.responseText;
+      toast('OTA thất bại','err');
+      g('otaBtn').disabled=false;otaRunning=false;
     }
   };
   xhr.onerror=()=>{
-    g('otaMsg').textContent='Upload network error';
-    g('otaBtn').disabled=false;
-    otaRunning=false;
+    g('otaMsg').textContent='Lỗi mạng khi tải lên OTA';
+    toast('Lỗi mạng khi tải lên OTA','err');
+    g('otaBtn').disabled=false;otaRunning=false;
   };
   xhr.send(fd);
 }
 
+function renderEntities(list,targetId,allowManage){
+  const el=g(targetId);
+  if(!list||!list.length){
+    el.innerHTML='<div class="mut">Chưa có thiết bị nào được kích hoạt.</div>';
+    return;
+  }
+  el.innerHTML=list.map((e,i)=>{
+    const isTrig=e.id.startsWith('scene.')||e.id.startsWith('script.')||e.id.startsWith('button.');
+    const on=!isTrig&&(e.state==='on'||e.state==='open');
+    const lbl=isTrig?'CHẠY':(e.state==='open'?'MỞ':(e.state==='closed'?'ĐÓNG':(on?'BẬT':'TẮT')));
+    const grip=allowManage?`<span class="grip" title="Kéo để sắp xếp">⠿</span><span class="ord">${i+1}</span>`:'';
+    const dragAttr=allowManage?`draggable="true" ondragstart="onDragStart(event,${i})" ondragover="onDragOver(event)" ondragleave="onDragLeave(event)" ondrop="onDrop(event,${i})" ondragend="onDragEnd(event)"`:'';
+    const mv=allowManage?`<button class="ico-btn" title="Lên trên" ${i===0?'disabled':''} onclick="reorderActive(${i},${i-1})">↑</button><button class="ico-btn" title="Xuống dưới" ${i===list.length-1?'disabled':''} onclick="reorderActive(${i},${i+1})">↓</button><button class="ico-btn" title="Bỏ kích hoạt" onclick="unpickOne('${esc(e.id)}')">✕</button>`:'';
+    return `<div class="ent ${on?'on':''} ${allowManage?'draggable':''}" ${dragAttr}>${grip}<div class="ent-i"><div class="ent-n">${esc(e.name)}</div><div class="ent-id">${esc(e.id)}</div></div><div class="ent-act"><button class="tog ${on?'on':''}" onclick="post('/api/ha',{toggle:${i}},'Đã kích hoạt ${esc(e.name)}')">${lbl}</button>${mv}</div></div>`;
+  }).join('');
+}
+
+function setAxis(valId,barId,val,maxAbs,unit){
+  g(valId).textContent=val.toFixed(unit==='g'?2:1)+' '+unit;
+  const pct=Math.max(4,Math.min(100,((val+maxAbs)/(2*maxAbs))*100));
+  g(barId).style.width=pct+'%';
+}
+
 async function refresh(){
-  if(busy||otaRunning) return;
+  if(busy||otaRunning||dragging) return;
   busy=true;
   try{
     const r=await fetch('/api/status');
     const d=await r.json();
-    g('topBadge').textContent=d.display.sleeping?'SCREEN SLEEP':'ONLINE';
-    g('clk').textContent=d.clock.text+(d.clock.ntp?' (NTP)':'');
-    const pEl=g('pwr');
+
+    // Header & Sidebar
+    setPill('topBadge',d.display.sleeping?'Màn hình đang tắt':'Trực tuyến',d.display.sleeping?'warn':'ok');
+    g('pageClock').textContent=d.clock.text+(d.clock.ntp?' · NTP':'');
+    g('sideIp').textContent=d.wifi.ip||'--';
+    const heapKb=Math.round(d.sys.freeHeap/1024);
+    g('sideHeap').textContent=heapKb+' KB RAM';
+
+    // Overview KPIs
+    const ws=sigInfo(d.wifi.rssi);
+    g('ovWifiSsid').textContent=d.wifi.connected?(d.wifi.ssid||'--'):'Mất kết nối';
+    g('ovWifiSig').textContent=ws.bars;g('ovWifiSig').className='sig '+ws.cls;
+    g('ovWifiSub').textContent=d.wifi.ip+' · '+d.wifi.rssi+' dBm · CH '+d.wifi.channel;
+
+    const haOk=(d.ha.ws||d.ha.state==='OK'||d.ha.state==='WS OK');
+    setPill('ovHaPill',d.ha.ws?'WS OK':d.ha.state,haOk?'ok':(d.ha.state==='LOAD...'?'warn':'err'));
+    g('ovHaCnt').textContent=(d.ha.activeCount||0)+' / '+(d.ha.catalogCount||0)+' thiết bị';
+    g('ovHaSub').textContent=d.ha.detail||'--';
+
     if(d.power.hasMonitor){
-      let tag=d.power.chargeState==='CHARGING'?'⚡ Đang sạc':(d.power.chargeState==='FULL'?'✓ Đầy (USB)':'Pin');
-      pEl.textContent=tag+' · '+d.power.percent+'% ('+d.power.voltage.toFixed(2)+'V)';
-      pEl.className='val '+(d.power.charging?'chg':(d.power.chargeState==='FULL'?'full':''));
+      const pTag=d.power.chargeState==='CHARGING'?'Đang sạc':(d.power.chargeState==='FULL'?'Pin đầy':'Dùng pin');
+      g('ovPwrTag').textContent=pTag;
+      g('ovPwrVal').textContent=d.power.percent+'%';
+      g('ovPwrSub').textContent=d.power.voltage.toFixed(2)+' V · '+(d.power.usbConnected?'USB':'Pin LiPo');
+      g('devPwr').textContent=pTag+' · '+d.power.percent+'% ('+d.power.voltage.toFixed(2)+'V)';
     }else{
-      pEl.textContent=d.power.label;
-      pEl.className='val';
+      g('ovPwrTag').textContent='Nguồn';g('ovPwrVal').textContent=d.power.label;g('ovPwrSub').textContent='USB-C';
+      g('devPwr').textContent=d.power.label;
     }
 
-    // Wi-Fi status (System card + Wi-Fi card)
-    const ws=sigInfo(d.wifi.rssi);
-    g('wifi').textContent=(d.wifi.ssid||'--')+' · '+d.wifi.ip+' ('+d.wifi.rssi+'dBm)';
-    g('wBadge').textContent=d.wifi.connected?'CONNECTED':'OFFLINE';
-    g('wBadge').className='badge '+(d.wifi.connected?'ok':'err');
-    g('wCurSsid').textContent=d.wifi.connected?(d.wifi.ssid+' (CH '+d.wifi.channel+')'):'Chưa kết nối';
-    g('wCurIp').textContent='IP: '+d.wifi.ip;
-    g('wCurSig').textContent=ws.bars+' '+ws.txt;
-    g('wCurSig').className='sig '+ws.cls;
+    g('ovHeap').textContent=heapKb+' KB';
+    g('ovUp').textContent='Hoạt động: '+fmtUp(d.sys.uptime);
 
-    g('sys').textContent=Math.round(d.sys.freeHeap/1024)+'KB · '+d.sys.uptime+'s';
-    g('temp').textContent=d.sensors.bmpReady?(d.sensors.temp.toFixed(2)+' °C'):'ERR';
-    g('press').textContent=d.sensors.bmpReady?(d.sensors.press.toFixed(1)+' hPa'):'ERR';
-    g('acc').textContent=d.sensors.qmiReady?(d.sensors.ax.toFixed(2)+', '+d.sensors.ay.toFixed(2)+', '+d.sensors.az.toFixed(2)):'ERR';
-    g('gyr').textContent=d.sensors.qmiReady?(d.sensors.gx.toFixed(1)+', '+d.sensors.gy.toFixed(1)+', '+d.sensors.gz.toFixed(1)):'ERR';
+    // Overview Quick Cards
+    haActive=d.ha.entities||[];
+    renderEntities(haActive,'ovHaList',false);
+    g('ovTemp').textContent=d.sensors.bmpReady?d.sensors.temp.toFixed(1):'--';
+    g('ovPress').textContent=d.sensors.bmpReady?d.sensors.press.toFixed(0):'--';
 
+    // Home Assistant tab
+    setPill('haPill',(d.ha.ws?'WS OK':d.ha.state)+' · Token:'+(d.ha.tokenSet?'Đã lưu':'Chưa có'),haOk?'ok':(d.ha.state==='LOAD...'?'warn':'err'));
+    g('haDetail').textContent=d.ha.detail||'--';
+    g('haActCnt').textContent=d.ha.activeCount||0;
+    g('haCatCnt').textContent=d.ha.catalogCount||0;
+    renderEntities(haActive,'haList',true);
+    if(curTab==='ha' && !catLoaded && (d.ha.catalogCount||0)>0) loadCatalog(false);
+
+    // Sensors tab
+    setPill('bmpBadge',d.sensors.bmpReady?'Hoạt động':'Lỗi cảm biến',d.sensors.bmpReady?'ok':'err');
+    if(d.sensors.bmpReady){
+      g('sTemp').textContent=d.sensors.temp.toFixed(2);
+      g('sPress').textContent=d.sensors.press.toFixed(1);
+      const alt=44330*(1-Math.pow(d.sensors.press/1013.25,0.1903));
+      g('sAlt').textContent=alt.toFixed(1);
+    }else{g('sTemp').textContent='--';g('sPress').textContent='--';g('sAlt').textContent='--';}
+
+    setPill('qmiBadge',d.sensors.qmiReady?'Hoạt động':'Lỗi cảm biến',d.sensors.qmiReady?'ok':'err');
+    if(d.sensors.qmiReady){
+      setAxis('axVal','axBar',d.sensors.ax,2,'g');
+      setAxis('ayVal','ayBar',d.sensors.ay,2,'g');
+      setAxis('azVal','azBar',d.sensors.az,2,'g');
+      setAxis('gxVal','gxBar',d.sensors.gx,250,'°/s');
+      setAxis('gyVal','gyBar',d.sensors.gy,250,'°/s');
+      setAxis('gzVal','gzBar',d.sensors.gz,250,'°/s');
+    }
+
+    // Device tab
+    g('devClk').textContent=d.clock.text+(d.clock.ntp?' (NTP)':'');
+    g('devHeap').textContent=heapKb+' KB';
+    g('devUp').textContent=fmtUp(d.sys.uptime);
     if(document.activeElement!==g('bl')) g('bl').value=d.display.brightness;
     g('blVal').textContent=d.display.brightness;
     if(document.activeElement!==g('rot')) g('rot').value=String(d.display.rotation);
@@ -443,31 +788,22 @@ async function refresh(){
     if(document.activeElement!==g('hapDur')) g('hapDur').value=d.haptic.duration;
     g('hapDurVal').textContent=d.haptic.duration;
 
+    setPill('blePill',d.ble.state==='OFF'?'Đang tắt':(d.ble.state==='CONN'?'Đã kết nối':'Đang phát'),d.ble.state==='CONN'?'ok':(d.ble.state==='OFF'?'':'ac'));
     g('bleSt').textContent=d.ble.state+' · ACK:'+d.ble.ack+' ('+d.ble.acks+')';
     g('bleMsg').textContent='TX:'+(d.ble.lastTx||'-')+' | RX:'+(d.ble.lastRx||'-');
 
-    // Home Assistant
-    g('haSt').textContent=d.ha.state+' · WS:'+(d.ha.ws?'OK':'NO')+' · Tok:'+(d.ha.tokenSet?'SET':'NO');
-    g('haSt').className='val '+(d.ha.ws||d.ha.state==='OK'?'oktx':(d.ha.state==='LOAD...'?'chg':'errtx'));
-    g('haDetail').textContent=d.ha.detail||'';
-    g('haCntBadge').textContent=(d.ha.activeCount||0)+'/'+(d.ha.catalogCount||0)+' active';
+    // Settings tab
+    setPill('wBadge',d.wifi.connected?'Đã kết nối':'Mất kết nối',d.wifi.connected?'ok':'err');
+    g('wCurSsid').textContent=d.wifi.connected?(d.wifi.ssid+' (Kênh '+d.wifi.channel+')'):'Chưa kết nối';
+    g('wCurIp').textContent='IP: '+d.wifi.ip;
+    g('wCurSig').textContent=ws.bars+' '+ws.txt;g('wCurSig').className='sig '+ws.cls;
+    setPill('setHaTok',d.ha.tokenSet?'Token đã lưu':'Chưa có Token',d.ha.tokenSet?'ok':'warn');
+    g('setHaDetail').textContent='Trạng thái: '+(d.ha.ws?'WS OK':d.ha.state)+' · '+(d.ha.detail||'--');
     if(document.activeElement!==g('haUrl')&&!g('haUrl').value&&d.ha.url) g('haUrl').value=d.ha.url;
     if(document.activeElement!==g('wSsid')&&!g('wSsid').value&&d.wifi.savedSsid) g('wSsid').value=d.wifi.savedSsid;
-
-    let html='';
-    (d.ha.entities||[]).forEach((e,i)=>{
-      const on=(e.state==='on'||e.state==='open');
-      html+=`<div class="ent"><div style="min-width:0;flex:1"><b>${esc(e.name)}</b><div class="mut" style="overflow:hidden;text-overflow:ellipsis">${esc(e.id)}</div></div><div style="display:flex;gap:4px"><button class="${on?'ok':''} sm" onclick="post('/api/ha',{toggle:${i}})">${esc(e.state).toUpperCase()}</button><button class="sm" title="Bỏ kích hoạt" onclick="unpickOne('${esc(e.id)}')">✕</button></div></div>`;
-    });
-    if(!html){
-      if((d.ha.catalogCount||0)>0){
-        html=`<div class="mut">Đã tải <b>${d.ha.catalogCount}</b> thiết bị từ HA. Bấm <b>Chọn thiết bị</b> ở trên để tick chọn các thiết bị muốn kích hoạt!</div>`;
-      }else{
-        html='<div class="mut">Chưa có thiết bị nào được kích hoạt.</div>';
-      }
-    }
-    g('haList').innerHTML=html;
-  }catch(e){g('topBadge').textContent='OFFLINE';}
+  }catch(e){
+    setPill('topBadge','Mất kết nối','err');
+  }
   busy=false;
 }
 refresh();

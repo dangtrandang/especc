@@ -12,7 +12,9 @@ enum class HaDomain : uint8_t {
     FAN,
     COVER,
     INPUT_BOOLEAN,
-    SCRIPT
+    SCRIPT,
+    SCENE,
+    BUTTON
 };
 
 enum class HaState : uint8_t {
@@ -43,7 +45,7 @@ struct HaEntity {
 class HAManager {
 public:
     static constexpr int MAX_ENTITIES = 32;
-    static constexpr int MAX_CATALOG  = 128;
+    static constexpr int MAX_CATALOG  = 160;
 
     HAManager(SettingsManager& settings, WiFiManager& wifi);
 

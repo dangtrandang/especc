@@ -175,6 +175,8 @@ namespace {
         if (strncmp(entityId, "cover.", 6) == 0)          { outDomain = HaDomain::COVER;         return true; }
         if (strncmp(entityId, "input_boolean.", 14) == 0) { outDomain = HaDomain::INPUT_BOOLEAN; return true; }
         if (strncmp(entityId, "script.", 7) == 0)         { outDomain = HaDomain::SCRIPT;        return true; }
+        if (strncmp(entityId, "scene.", 6) == 0)          { outDomain = HaDomain::SCENE;         return true; }
+        if (strncmp(entityId, "button.", 7) == 0)         { outDomain = HaDomain::BUTTON;        return true; }
         return false;
     }
 
@@ -752,8 +754,10 @@ bool HAManager::doRestToggleEntity(const ParsedUrl& u, int index) {
     bool active = isEntityActiveState(target);
     if (target.domain == HaDomain::COVER) {
         service = active ? "close_cover" : "open_cover";
-    } else if (target.domain == HaDomain::SCRIPT) {
+    } else if (target.domain == HaDomain::SCRIPT || target.domain == HaDomain::SCENE) {
         service = "turn_on";
+    } else if (target.domain == HaDomain::BUTTON) {
+        service = "press";
     } else {
         service = active ? "turn_off" : "turn_on";
     }
@@ -811,7 +815,9 @@ bool HAManager::doRestToggleEntity(const ParsedUrl& u, int index) {
         // Optimistic update (will also be confirmed by WebSocket state_changed)
         const char* nextSt = (target.domain == HaDomain::COVER)
                                  ? (active ? "closed" : "open")
-                                 : (target.domain == HaDomain::SCRIPT ? "on" : (active ? "off" : "on"));
+                                 : ((target.domain == HaDomain::SCRIPT || target.domain == HaDomain::SCENE || target.domain == HaDomain::BUTTON)
+                                        ? "scening"
+                                        : (active ? "off" : "on"));
         xSemaphoreTake(mutex_, portMAX_DELAY);
         if (index < entityCount_ && strcmp(entities_[index].entityId, target.entityId) == 0) {
             strncpy(entities_[index].state, nextSt, sizeof(entities_[index].state) - 1);
@@ -1183,6 +1189,8 @@ const char* HAManager::domainName(HaDomain d) {
         case HaDomain::COVER:         return "cover";
         case HaDomain::INPUT_BOOLEAN: return "input_boolean";
         case HaDomain::SCRIPT:        return "script";
+        case HaDomain::SCENE:         return "scene";
+        case HaDomain::BUTTON:        return "button";
         default:                      return "switch";
     }
 }
