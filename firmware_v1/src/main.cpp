@@ -29,7 +29,7 @@ static String cliLine;
 
 static void printCliHelp() {
     Serial.println("--- Serial CLI Commands (Stage 3) ---");
-    Serial.println("  wifi set <ssid> <pass>  : Save Wi-Fi credentials to NVS & connect");
+    Serial.println("  wifi set <ssid>|<pass>  : Save Wi-Fi credentials to NVS & connect");
     Serial.println("  wifi on | off | status  : Control/inspect Wi-Fi & NTP");
     Serial.println("  ntp sync                : Trigger NTP sync (when Wi-Fi connected)");
     Serial.println("  ble on | off | status   : Control/inspect BLE (TS-ESP32-S3)");
@@ -45,9 +45,17 @@ static void handleCliCommand(String cmd) {
     } else if (cmd.startsWith("wifi set ")) {
         String rest = cmd.substring(9);
         rest.trim();
-        int sp = rest.indexOf(' ');
-        String ssid = (sp > 0) ? rest.substring(0, sp) : rest;
-        String pass = (sp > 0) ? rest.substring(sp + 1) : "";
+        String ssid, pass;
+        int sep = rest.indexOf('|');
+        if (sep > 0) {
+            ssid = rest.substring(0, sep);
+            pass = rest.substring(sep + 1);
+        } else {
+            int sp = rest.indexOf(' ');
+            ssid = (sp > 0) ? rest.substring(0, sp) : rest;
+            pass = (sp > 0) ? rest.substring(sp + 1) : "";
+        }
+        ssid.trim();
         pass.trim();
         settings.setWifiCredentials(ssid.c_str(), pass.c_str());
         settings.get().wifiEnabled = true;

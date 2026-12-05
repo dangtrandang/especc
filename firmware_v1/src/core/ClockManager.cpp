@@ -3,7 +3,18 @@
 #include <time.h>
 #include <esp_sntp.h>
 
+namespace {
+    volatile bool gSntpSyncedFlag = false;
+
+    void onSntpSyncCallback(struct timeval* /*tv*/) {
+        gSntpSyncedFlag = true;
+    }
+}
+
 bool ClockManager::begin(uint16_t year, uint8_t month, uint8_t day, uint8_t hour, uint8_t minute, uint8_t second) {
+    // Set GMT+7 (Vietnam) timezone BEFORE setting manual RTC time so TZ never shifts manual clock
+    setenv("TZ", "ICT-7", 1);
+    tzset();
     setDateTime(year, month, day, hour, minute, second);
     return true;
 }
@@ -41,16 +52,18 @@ DateTime ClockManager::now() const {
     return dt;
 }
 
-void ClockManager::startNtpSync(long gmtOffsetSec) {
+void ClockManager::startNtpSync(long /*gmtOffsetSec*/) {
     ntpRequested_ = true;
     ntpSynced_ = false;
+    gSntpSyncedFlag = false;
     preSyncEpoch_ = time(nullptr);
-    configTime(gmtOffsetSec, 0, "pool.ntp.org", "time.nist.gov", "time.google.com");
+    sntp_set_time_sync_notification_cb(onSntpSyncCallback);
+    configTzTime("ICT-7", "time.google.com", "time.cloudflare.com", "time.windows.com");
 }
 
 bool ClockManager::checkNtpSynced() {
     if (!ntpRequested_ || ntpSynced_) return ntpSynced_;
-    if (sntp_get_sync_status() == SNTP_SYNC_STATUS_COMPLETED) {
+    if (gSntpSyncedFlag || sntp_get_sync_status() == SNTP_SYNC_STATUS_COMPLETED) {
         ntpSynced_ = true;
         return true;
     }
