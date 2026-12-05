@@ -1,6 +1,8 @@
 #pragma once
 
 #include <Arduino.h>
+#include <FS.h>
+using fs::FS;
 #include <WebServer.h>
 #include "drivers/DisplayDriver.h"
 #include "drivers/SensorManager.h"

@@ -6,6 +6,15 @@ bool DisplayDriver::begin(uint8_t initialBrightnessPercent) {
     digitalWrite(BoardPins::PIN_TFT_I2C_POWER, HIGH);
     delay(50);
 
+    // Explicitly turn OFF onboard WS2812 RGB LED (GPIO 33) so it doesn't glow purple
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+    rgbLedWrite(BoardPins::PIN_RGB_LED, 0, 0, 0);
+    delay(5);
+    rgbLedWrite(BoardPins::PIN_RGB_LED, 0, 0, 0);
+#else
+    neopixelWrite(BoardPins::PIN_RGB_LED, 0, 0, 0);
+#endif
+
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
     ledcAttach(BoardPins::PIN_TFT_BL, BoardPins::PWM_FREQ_HZ, BoardPins::PWM_RES_BITS);
     ledcWrite(BoardPins::PIN_TFT_BL, 0);

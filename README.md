@@ -112,3 +112,15 @@ Tất cả thông tin nhạy cảm (mật khẩu Wi-Fi, URL & Long-Lived Access 
 ### 6.3. Quét mạng Wi-Fi 2.4GHz & Hiển thị trạng thái sóng
 * Bổ sung `WiFiManager::scanNetworks()` và endpoint `GET /api/wifi/scan` quét các mạng 2.4GHz xung quanh (lọc trùng SSID giữ RSSI mạnh nhất, sắp xếp theo độ mạnh sóng, đánh dấu `CONNECTED`).
 * Card **Wi-Fi 2.4GHz (NVS)** trên Web Dashboard hiển thị trạng thái kết nối thực tế (`WiFi.SSID()`, kênh, IP, dBm + vạch sóng màu) và cho phép bấm trực tiếp vào mạng quét được để điền SSID.
+
+### 6.4. Font tiếng Việt Smooth Font, Việt hóa toàn bộ & Tắt đèn RGB tím GPIO 33
+* Bật `-DSMOOTH_FONT=1` cho `TFT_eSPI` và nhúng 3 bộ font khử răng cưa (`vn_font_14.h` Segoe UI Semibold 14px, `vn_font_16.h` Bold 16px đầy đủ 239 ký tự Việt/ASCII và `vn_clock_54.h` 54px cho đồng hồ số lớn). Dùng `setTextColor(fg, bg, false)` khớp màu nền thực tế để loại bỏ vỡ nét/khung viền.
+* Tăng `HaEntity::friendlyName` lên `64` byte kèm cắt chuỗi an toàn theo biên UTF-8 và chiều rộng pixel; Việt hóa toàn bộ màn hình ESP32 và Web Dashboard.
+* Tắt hẳn đèn WS2812 RGB tím trên `GPIO 33` bằng `rgbLedWrite(33, 0, 0, 0)` ngay sau khi cấp nguồn `GPIO 21` trong `DisplayDriver::begin()`.
+
+### 6.5. Giao diện 3 trang chính & Bật/tắt HA 1 nhấn
+* **Xoay encoder** chỉ xoay vòng qua **3 trang chính** (có 3 chấm chỉ báo `● ○ ○`):
+  1. **Đồng hồ:** Giờ:phút lớn 54px (đã bỏ giây), thứ/ngày tiếng Việt, thanh trạng thái dùng icon **Wi-Fi 4 vạch / Ngôi nhà HA / BLE / Pin**, nhấn ngắn đổi hình nền.
+  2. **Lịch tháng hiện tại:** Luôn hiển thị đúng tháng hiện tại, không bị kẹt khi xoay.
+  3. **Thiết bị HA:** Xoay chọn thiết bị, **nhấn ngắn 1 cái bật/tắt ngay lập tức** (bỏ màn hình con trung gian); xoay vượt đầu/cuối danh sách sẽ tự chuyển sang Lịch hoặc Đồng hồ.
+* **Nhấn giữ (`Hold`)** ở bất kỳ trang chính nào để mở **Menu nhanh**: *Lịch chi tiết (xem các tháng khác)*, *Tải lại thiết bị HA*, *Cảm biến chi tiết*, *Kết nối Wi-Fi & BLE*, *Cài đặt hệ thống*.

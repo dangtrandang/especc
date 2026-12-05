@@ -12,9 +12,9 @@
 
 namespace {
     constexpr const char* CACHE_NS    = "ha_cache";
-    constexpr const char* CACHE_KEY   = "entities_v1";
+    constexpr const char* CACHE_KEY   = "entities_v2";
     constexpr const char* SEL_KEY     = "sel_v1";
-    constexpr uint32_t    CACHE_MAGIC = 0x48414331; // 'HAC1'
+    constexpr uint32_t    CACHE_MAGIC = 0x48414332; // 'HAC2'
     constexpr uint32_t    SEL_MAGIC   = 0x48415331; // 'HAS1'
 
     struct CacheBlob {
@@ -695,7 +695,17 @@ bool HAManager::doRestFetchEntities(const ParsedUrl& u) {
                 strncpy(item.entityId, eid, sizeof(item.entityId) - 1);
 
                 const char* fname = doc["attributes"]["friendly_name"] | eid;
-                strncpy(item.friendlyName, fname, sizeof(item.friendlyName) - 1);
+                // UTF-8 safe copy so Vietnamese multi-byte chars are never cut in half
+                size_t maxCopy = sizeof(item.friendlyName) - 1;
+                size_t len = strlen(fname);
+                if (len > maxCopy) {
+                    len = maxCopy;
+                    while (len > 0 && (static_cast<uint8_t>(fname[len]) & 0xC0) == 0x80) {
+                        len--;
+                    }
+                }
+                memcpy(item.friendlyName, fname, len);
+                item.friendlyName[len] = '\0';
 
                 const char* st = doc["state"] | "unknown";
                 strncpy(item.state, st, sizeof(item.state) - 1);

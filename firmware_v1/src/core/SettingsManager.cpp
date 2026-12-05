@@ -121,10 +121,10 @@ void SettingsManager::setHaToken(const char* token) {
 
 const char* SettingsManager::wallpaperName(uint8_t id) {
     switch (id) {
-        case 0:  return "Night Sky";
-        case 1:  return "Cyber Grid";
-        case 2:  return "Sunset";
-        case 3:  return "Minimal";
-        default: return "Night Sky";
+        case 0:  return "Đêm sao";
+        case 1:  return "Lưới số";
+        case 2:  return "Hoàng hôn";
+        case 3:  return "Tối giản";
+        default: return "Đêm sao";
     }
 }

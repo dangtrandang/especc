@@ -35,7 +35,7 @@ enum class HaError : uint8_t {
 
 struct HaEntity {
     char     entityId[48];
-    char     friendlyName[32];
+    char     friendlyName[64];
     char     state[12];
     HaDomain domain;
 };

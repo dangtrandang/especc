@@ -60,115 +60,115 @@ button.sm{padding:3px 7px;font-size:11px}
 </style>
 </head>
 <body>
-<h1><span>TS-ESP32-S3 Webroot</span><span id="topBadge" class="badge">Connecting...</span></h1>
+<h1><span>TS-ESP32-S3 Bảng điều khiển</span><span id="topBadge" class="badge">Đang kết nối...</span></h1>
 <div class="grid">
 
 <div class="card">
-  <h2>System &amp; Power</h2>
-  <div class="row"><span>Clock</span><span id="clk" class="val">--</span></div>
-  <div class="row"><span>Battery / Charge</span><span id="pwr" class="val">--</span></div>
+  <h2>Hệ thống &amp; Nguồn</h2>
+  <div class="row"><span>Đồng hồ</span><span id="clk" class="val">--</span></div>
+  <div class="row"><span>Pin / Sạc</span><span id="pwr" class="val">--</span></div>
   <div class="row"><span>Wi-Fi</span><span id="wifi" class="val">--</span></div>
-  <div class="row"><span>Free Heap / Uptime</span><span id="sys" class="val">--</span></div>
+  <div class="row"><span>RAM trống / Hoạt động</span><span id="sys" class="val">--</span></div>
   <div class="btns">
-    <button onclick="post('/api/wifi',{ntp:true})">Sync NTP</button>
-    <button class="err" onclick="if(confirm('Reboot ESP32?'))post('/api/system',{reboot:true})">Reboot</button>
+    <button onclick="post('/api/wifi',{ntp:true})">Đồng bộ giờ NTP</button>
+    <button class="err" onclick="if(confirm('Khởi động lại ESP32?'))post('/api/system',{reboot:true})">Khởi động lại</button>
   </div>
 </div>
 
 <div class="card">
-  <h2>Sensors (Live)</h2>
-  <div class="row"><span>BMP280 Temp</span><span id="temp" class="val">--</span></div>
-  <div class="row"><span>BMP280 Pressure</span><span id="press" class="val">--</span></div>
-  <div class="row"><span>QMI8658 Accel (g)</span><span id="acc" class="val">--</span></div>
-  <div class="row"><span>QMI8658 Gyro (dps)</span><span id="gyr" class="val">--</span></div>
+  <h2>Cảm biến (Trực tiếp)</h2>
+  <div class="row"><span>Nhiệt độ (BMP280)</span><span id="temp" class="val">--</span></div>
+  <div class="row"><span>Áp suất (BMP280)</span><span id="press" class="val">--</span></div>
+  <div class="row"><span>Gia tốc QMI8658 (g)</span><span id="acc" class="val">--</span></div>
+  <div class="row"><span>Con quay QMI8658 (dps)</span><span id="gyr" class="val">--</span></div>
 </div>
 
 <div class="card">
-  <h2>Display, Rotate &amp; Timeout</h2>
-  <div class="row"><span>Brightness (<b id="blVal">80</b>%)</span><input id="bl" type="range" min="10" max="100" step="10" onchange="post('/api/display',{brightness:+this.value})"></div>
-  <div class="row"><span>Screen Rotate</span>
+  <h2>Màn hình, Xoay &amp; Tự tắt</h2>
+  <div class="row"><span>Độ sáng (<b id="blVal">80</b>%)</span><input id="bl" type="range" min="10" max="100" step="10" onchange="post('/api/display',{brightness:+this.value})"></div>
+  <div class="row"><span>Xoay màn hình</span>
     <select id="rot" onchange="post('/api/display',{rotation:+this.value})">
-      <option value="1">Normal (0°)</option>
-      <option value="3">Flipped (180°)</option>
+      <option value="1">Bình thường (0°)</option>
+      <option value="3">Lật ngược (180°)</option>
     </select>
   </div>
-  <div class="row"><span>Screen Timeout</span>
+  <div class="row"><span>Tự tắt màn hình</span>
     <select id="scrTo" onchange="post('/api/display',{timeout:+this.value})">
-      <option value="0">Never (OFF)</option>
-      <option value="15">15 sec</option>
-      <option value="30">30 sec</option>
-      <option value="60">60 sec</option>
-      <option value="120">120 sec</option>
+      <option value="0">Không tắt</option>
+      <option value="15">15 giây</option>
+      <option value="30">30 giây</option>
+      <option value="60">60 giây</option>
+      <option value="120">120 giây</option>
     </select>
   </div>
-  <div class="row"><span>Wallpaper</span>
+  <div class="row"><span>Hình nền</span>
     <select id="wall" onchange="post('/api/display',{wallpaper:+this.value})">
-      <option value="0">Night Sky</option>
-      <option value="1">Cyber Grid</option>
-      <option value="2">Sunset</option>
-      <option value="3">Minimal</option>
+      <option value="0">Đêm sao</option>
+      <option value="1">Lưới số</option>
+      <option value="2">Hoàng hôn</option>
+      <option value="3">Tối giản</option>
     </select>
   </div>
-  <div class="row"><span>Clock Mode</span>
+  <div class="row"><span>Định dạng giờ</span>
     <select id="clk24" onchange="post('/api/display',{clock24h:this.value==='1'})">
-      <option value="1">24H</option>
-      <option value="0">12H</option>
+      <option value="1">24 giờ</option>
+      <option value="0">12 giờ</option>
     </select>
   </div>
   <div class="btns">
-    <button class="ok" onclick="post('/api/display',{wake:true})">Wake Screen</button>
-    <button onclick="post('/api/display',{sleep:true})">Sleep Now</button>
-    <button class="pri" onclick="post('/api/display',{rotation:g('rot').value==='1'?3:1})">Flip 180°</button>
+    <button class="ok" onclick="post('/api/display',{wake:true})">Bật màn hình</button>
+    <button onclick="post('/api/display',{sleep:true})">Tắt màn hình</button>
+    <button class="pri" onclick="post('/api/display',{rotation:g('rot').value==='1'?3:1})">Lật 180°</button>
   </div>
 </div>
 
 <div class="card">
-  <h2>Firmware OTA Update</h2>
+  <h2>Cập nhật Firmware (OTA)</h2>
   <div class="mut">Chọn file <code>firmware.bin</code> để nạp không dây qua Wi-Fi (OTA).</div>
   <div class="row"><input id="otaFile" type="file" accept=".bin"></div>
   <div class="btns">
-    <button id="otaBtn" class="pri" onclick="uploadOta()">Upload &amp; Update OTA</button>
+    <button id="otaBtn" class="pri" onclick="uploadOta()">Tải lên &amp; Cập nhật OTA</button>
   </div>
   <div class="prog"><div id="otaBar"></div></div>
-  <div id="otaMsg" class="mut" style="margin-top:6px">Ready</div>
+  <div id="otaMsg" class="mut" style="margin-top:6px">Sẵn sàng</div>
 </div>
 
 <div class="card">
-  <h2>Haptic Motor (GPIO15 PWM)</h2>
-  <div class="row"><span>Enabled</span>
+  <h2>Motor rung (GPIO15 PWM)</h2>
+  <div class="row"><span>Trạng thái</span>
     <select id="hapEn" onchange="post('/api/haptic',{enabled:this.value==='1'})">
-      <option value="1">ON</option><option value="0">OFF</option>
+      <option value="1">Bật</option><option value="0">Tắt</option>
     </select>
   </div>
-  <div class="row"><span>Power (<b id="hapIntVal">80</b>%)</span><input id="hapInt" type="range" min="20" max="100" step="20" onchange="post('/api/haptic',{intensity:+this.value})"></div>
-  <div class="row"><span>Duration (<b id="hapDurVal">45</b>ms)</span><input id="hapDur" type="range" min="20" max="120" step="20" onchange="post('/api/haptic',{duration:+this.value})"></div>
+  <div class="row"><span>Lực rung (<b id="hapIntVal">80</b>%)</span><input id="hapInt" type="range" min="20" max="100" step="20" onchange="post('/api/haptic',{intensity:+this.value})"></div>
+  <div class="row"><span>Độ dài rung (<b id="hapDurVal">45</b>ms)</span><input id="hapDur" type="range" min="20" max="120" step="20" onchange="post('/api/haptic',{duration:+this.value})"></div>
   <div class="btns">
-    <button class="pri" onclick="post('/api/haptic',{test:true})">Test Vibrate</button>
+    <button class="pri" onclick="post('/api/haptic',{test:true})">Thử rung</button>
   </div>
 </div>
 
 <div class="card">
-  <h2>BLE (TS-ESP32-S3)</h2>
-  <div class="row"><span>Status / ACK</span><span id="bleSt" class="val">--</span></div>
-  <div class="row"><span>Last TX / RX</span><span id="bleMsg" class="mut">--</span></div>
-  <div class="row"><input id="bleCmd" type="text" placeholder="Payload to send to phone..."></div>
+  <h2>Bluetooth BLE (TS-ESP32-S3)</h2>
+  <div class="row"><span>Trạng thái / ACK</span><span id="bleSt" class="val">--</span></div>
+  <div class="row"><span>Gửi / Nhận gần nhất</span><span id="bleMsg" class="mut">--</span></div>
+  <div class="row"><input id="bleCmd" type="text" placeholder="Nội dung gửi tới điện thoại..."></div>
   <div class="btns">
-    <button class="ok" onclick="post('/api/ble',{enabled:true})">BLE ON</button>
-    <button onclick="post('/api/ble',{enabled:false})">BLE OFF</button>
-    <button class="pri" onclick="post('/api/ble',{send:document.getElementById('bleCmd').value||'PING_WEB'})">Send CMD</button>
+    <button class="ok" onclick="post('/api/ble',{enabled:true})">Bật BLE</button>
+    <button onclick="post('/api/ble',{enabled:false})">Tắt BLE</button>
+    <button class="pri" onclick="post('/api/ble',{send:document.getElementById('bleCmd').value||'PING_WEB'})">Gửi lệnh</button>
   </div>
 </div>
 
 <div class="card">
   <h2><span>Home Assistant</span><span id="haCntBadge" class="badge">0/0</span></h2>
-  <div class="row"><span>Status / WS</span><span id="haSt" class="val">--</span></div>
+  <div class="row"><span>Trạng thái / WS</span><span id="haSt" class="val">--</span></div>
   <div id="haDetail" class="mut" style="margin-bottom:6px">--</div>
-  <div class="row"><input id="haUrl" type="text" placeholder="HA URL (https://... hoặc http://192.168.1.x:8123)"></div>
+  <div class="row"><input id="haUrl" type="text" placeholder="Địa chỉ HA (https://... hoặc http://192.168.1.x:8123)"></div>
   <div class="row"><input id="haTok" type="password" placeholder="Access Token (để trống nếu giữ token cũ)"></div>
   <div class="btns">
-    <button class="pri" onclick="saveHa()">Save HA</button>
-    <button onclick="haAct({test:true},'Đang test kết nối HA...')">Test</button>
-    <button onclick="haAct({reload:true},'Đang tải danh sách thiết bị...')">Reload</button>
+    <button class="pri" onclick="saveHa()">Lưu HA</button>
+    <button onclick="haAct({test:true},'Đang kiểm tra kết nối HA...')">Kiểm tra</button>
+    <button onclick="haAct({reload:true},'Đang tải danh sách thiết bị...')">Tải lại</button>
     <button id="haPickBtn" onclick="togglePicker()">Chọn thiết bị</button>
   </div>
   <div id="haMsg" class="mut" style="margin-top:6px"></div>
@@ -194,13 +194,13 @@ button.sm{padding:3px 7px;font-size:11px}
     <div class="row" style="margin:4px 0 0"><span class="mut" id="wCurIp">IP: --</span><span id="wCurSig" class="sig">--</span></div>
   </div>
   <div class="btns" style="margin-top:0;margin-bottom:6px">
-    <button id="wScanBtn" class="pri" onclick="scanWifi()">Scan Wi-Fi 2.4GHz</button>
+    <button id="wScanBtn" class="pri" onclick="scanWifi()">Quét Wi-Fi 2.4GHz</button>
   </div>
   <div id="wScanList" class="box scroll" style="display:none"></div>
-  <div class="row"><input id="wSsid" type="text" placeholder="Wi-Fi SSID (2.4GHz)"></div>
-  <div class="row"><input id="wPass" type="password" placeholder="Wi-Fi Password"></div>
+  <div class="row"><input id="wSsid" type="text" placeholder="Tên mạng Wi-Fi 2.4GHz (SSID)"></div>
+  <div class="row"><input id="wPass" type="password" placeholder="Mật khẩu Wi-Fi"></div>
   <div class="btns">
-    <button class="ok" onclick="saveWifi()">Save &amp; Connect</button>
+    <button class="ok" onclick="saveWifi()">Lưu &amp; Kết nối</button>
   </div>
   <div id="wMsg" class="mut" style="margin-top:6px"></div>
 </div>

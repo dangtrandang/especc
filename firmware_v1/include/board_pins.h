@@ -14,6 +14,9 @@ namespace BoardPins {
     static constexpr int PIN_TFT_BL        = 45; // Controlled via LEDC PWM
     static constexpr int PIN_TFT_I2C_POWER = 21; // Active HIGH power switch for TFT & I2C
 
+    // Onboard WS2812 RGB LED (GPIO 33) - turn OFF on boot
+    static constexpr int PIN_RGB_LED       = 33;
+
     // Onboard I2C Bus (BMP280 @ 0x77, QMI8658C @ 0x6B)
     static constexpr int I2C_SDA           = 42;
     static constexpr int I2C_SCL           = 41;
