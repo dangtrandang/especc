@@ -28,6 +28,10 @@ namespace BoardPins {
     // External Vibration Motor Module (VCC -> 3V3, GND -> GND)
     static constexpr int VIB_IN            = 15; // Controlled via LEDC PWM
 
+    // Verified onboard LiPo VBAT 1:1 resistor divider (measured 2074mV float / 705mV pulldown -> 4.15V)
+    static constexpr int PIN_BAT_ADC       = 4;
+    static constexpr float BAT_DIVIDER_RATIO = 2.0f;
+
     // Dedicated LEDC PWM channels (ESP32-S3 Arduino 2.x LEDC API)
     static constexpr int PWM_CH_BACKLIGHT  = 0;
     static constexpr int PWM_CH_HAPTIC     = 1;

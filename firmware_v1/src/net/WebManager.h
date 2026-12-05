@@ -1,0 +1,57 @@
+#pragma once
+
+#include <Arduino.h>
+#include <WebServer.h>
+#include "drivers/DisplayDriver.h"
+#include "drivers/SensorManager.h"
+#include "drivers/HapticManager.h"
+#include "drivers/PowerManager.h"
+#include "core/SettingsManager.h"
+#include "core/ClockManager.h"
+#include "net/WiFiManager.h"
+#include "net/BLEManager.h"
+#include "net/HAManager.h"
+#include "ui/UIManager.h"
+
+class WebManager {
+public:
+    WebManager(DisplayDriver& display,
+               SensorManager& sensors,
+               HapticManager& haptic,
+               PowerManager& power,
+               SettingsManager& settings,
+               ClockManager& clock,
+               WiFiManager& wifi,
+               BLEManager& ble,
+               HAManager& ha,
+               UIManager& ui);
+
+    void begin();
+    void update();
+    bool isRunning() const { return running_; }
+
+private:
+    void registerRoutes();
+    void handleRoot();
+    void handleStatus();
+    void handleDisplay();
+    void handleHaptic();
+    void handleBle();
+    void handleWifi();
+    void handleHa();
+    void handleSystem();
+
+    WebServer server_{80};
+    bool running_ = false;
+
+    DisplayDriver&   display_;
+    SensorManager&   sensors_;
+    HapticManager&   haptic_;
+    PowerManager&    power_;
+    SettingsManager& settings_;
+    ClockManager&    clock_;
+    WiFiManager&     wifi_;
+    BLEManager&      ble_;
+    HAManager&       ha_;
+    UIManager&       ui_;
+};

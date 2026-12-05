@@ -39,8 +39,17 @@ void UIManager::begin() {
     DateTime dt = clock_.now();
     calendar_.setView(dt.year, dt.month);
     applySettingsLive();
+    lastActivityMs_ = millis();
     dirty_ = true;
     render();
+}
+
+void UIManager::notifyActivity() {
+    lastActivityMs_ = millis();
+    if (display_.isAsleep()) {
+        display_.wake();
+        dirty_ = true;
+    }
 }
 
 void UIManager::applySettingsLive() {
@@ -51,6 +60,14 @@ void UIManager::applySettingsLive() {
 
 void UIManager::handleInput(InputEvent ev) {
     if (ev == InputEvent::NONE) return;
+
+    // First input while screen is asleep wakes the screen cleanly without triggering actions
+    if (display_.isAsleep()) {
+        notifyActivity();
+        haptic_.click();
+        return;
+    }
+    lastActivityMs_ = millis();
 
     switch (screen_) {
         case ScreenId::HOME:       handleHomeInput(ev);      break;
@@ -68,6 +85,15 @@ void UIManager::handleInput(InputEvent ev) {
 
 void UIManager::update() {
     uint32_t now = millis();
+    uint16_t timeoutSec = settings_.get().screenTimeoutSec;
+    if (timeoutSec > 0 && !display_.isAsleep()) {
+        if ((now - lastActivityMs_) >= (static_cast<uint32_t>(timeoutSec) * 1000UL)) {
+            display_.sleep();
+            return;
+        }
+    }
+    if (display_.isAsleep()) return;
+
     uint32_t interval = (screen_ == ScreenId::HOME || screen_ == ScreenId::SENSORS ||
                          screen_ == ScreenId::CONNECT || screen_ == ScreenId::HA_LIST ||
                          screen_ == ScreenId::HA_CONTROL) ? 500 : 1000;
@@ -330,6 +356,18 @@ void UIManager::handleSettingsInput(InputEvent ev) {
                 ble_.setEnabled(cfg.bleEnabled);
                 haptic_.click();
                 break;
+            case 9: {
+                static const uint16_t TIMEOUTS[5] = {0, 15, 30, 60, 120};
+                int curIdx = 2;
+                for (int k = 0; k < 5; ++k) {
+                    if (cfg.screenTimeoutSec == TIMEOUTS[k]) { curIdx = k; break; }
+                }
+                curIdx = (curIdx + delta + 5) % 5;
+                cfg.screenTimeoutSec = TIMEOUTS[curIdx];
+                lastActivityMs_ = millis();
+                haptic_.click();
+                break;
+            }
             default:
                 break;
         }
@@ -882,7 +920,8 @@ void UIManager::drawSettings(TFT_eSprite& s) {
         "Set Clock",
         "Clock Mode",
         "WiFi",
-        "BLE"
+        "BLE",
+        "Screen Off"
     };
 
     char valBuf[20];
@@ -900,6 +939,10 @@ void UIManager::drawSettings(TFT_eSprite& s) {
             case 6: snprintf(valBuf, sizeof(valBuf), "%s", cfg.clock24h ? "24H" : "12H"); break;
             case 7: snprintf(valBuf, sizeof(valBuf), "%s", cfg.wifiEnabled ? "ON" : "OFF"); break;
             case 8: snprintf(valBuf, sizeof(valBuf), "%s", cfg.bleEnabled ? "ON" : "OFF"); break;
+            case 9:
+                if (cfg.screenTimeoutSec == 0) snprintf(valBuf, sizeof(valBuf), "OFF");
+                else snprintf(valBuf, sizeof(valBuf), "%us", cfg.screenTimeoutSec);
+                break;
         }
 
         int y = 27 + row * 26;

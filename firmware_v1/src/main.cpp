@@ -11,6 +11,7 @@
 #include "net/WiFiManager.h"
 #include "net/BLEManager.h"
 #include "net/HAManager.h"
+#include "net/WebManager.h"
 #include "ui/UIManager.h"
 
 DisplayDriver   display;
@@ -26,6 +27,7 @@ BLEManager      bleMgr;
 HAManager       haMgr(settings, wifiMgr);
 
 UIManager ui(display, sensors, haptic, power, settings, clockMgr, calendarMgr, wifiMgr, bleMgr, haMgr);
+WebManager webMgr(display, sensors, haptic, power, settings, clockMgr, wifiMgr, bleMgr, haMgr, ui);
 
 static String cliLine;
 
@@ -42,6 +44,8 @@ static void printCliHelp() {
     Serial.println("  ha test                 : Test REST auth, load entities & start WSS");
     Serial.println("  ha reload               : Reload filtered entity list");
     Serial.println("  ha toggle <idx>         : Toggle entity by index");
+    Serial.println("  power scan              : Scan I2C fuel gauge & ADC1 pins for battery");
+    Serial.println("  screen sleep | wake     : Sleep or wake ST7789 display");
 }
 
 static void handleCliCommand(String cmd) {
@@ -160,6 +164,12 @@ static void handleCliCommand(String cmd) {
         int idx = cmd.substring(10).toInt();
         Serial.printf("[HA] Requesting toggle for entity index %d...\n", idx);
         haMgr.requestToggle(idx);
+    } else if (cmd.equalsIgnoreCase("power scan")) {
+        power.scanBatteryHardware();
+    } else if (cmd.equalsIgnoreCase("screen sleep")) {
+        display.sleep();
+    } else if (cmd.equalsIgnoreCase("screen wake")) {
+        ui.notifyActivity();
     } else {
         Serial.printf("[CLI] Unknown command (type 'help')\n");
     }
@@ -207,6 +217,7 @@ void setup() {
     wifiMgr.begin();
     bleMgr.begin(cfg.bleEnabled);
     haMgr.begin();
+    webMgr.begin();
 
     char pwrBuf[20];
     power.formatShort(pwrBuf, sizeof(pwrBuf));
@@ -232,6 +243,7 @@ void loop() {
     sensors.update();
     wifiMgr.update();
     bleMgr.update();
+    webMgr.update();
     pollSerialCli();
 
     if (bleMgr.consumeAckEvent()) {

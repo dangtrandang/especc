@@ -42,6 +42,7 @@ public:
     void handleInput(InputEvent ev);
     void update();
     void forceRedraw() { dirty_ = true; }
+    void notifyActivity();
 
     ScreenId currentScreen() const { return screen_; }
 
@@ -87,6 +88,7 @@ private:
     ScreenId screen_ = ScreenId::HOME;
     bool dirty_ = true;
     uint32_t lastPeriodicDrawMs_ = 0;
+    uint32_t lastActivityMs_     = 0;
 
     // Menu state
     int8_t menuIndex_  = 0;
@@ -101,7 +103,7 @@ private:
     int8_t settingsIndex_  = 0;
     int8_t settingsScroll_ = 0;
     bool   settingsEditing_ = false;
-    static constexpr int8_t SETTINGS_COUNT = 9;
+    static constexpr int8_t SETTINGS_COUNT = 10;
 
     // Clock edit state
     DateTime editDt_ = {};
