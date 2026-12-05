@@ -2,8 +2,12 @@
 #include "board_pins.h"
 
 bool HapticManager::begin() {
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+    ledcAttach(BoardPins::VIB_IN, BoardPins::PWM_FREQ_HZ, BoardPins::PWM_RES_BITS);
+#else
     ledcSetup(BoardPins::PWM_CH_HAPTIC, BoardPins::PWM_FREQ_HZ, BoardPins::PWM_RES_BITS);
     ledcAttachPin(BoardPins::VIB_IN, BoardPins::PWM_CH_HAPTIC);
+#endif
     stop();
     return true;
 }
@@ -24,7 +28,11 @@ void HapticManager::pulse(uint8_t intensityPercent, uint16_t durationMs) {
     }
     if (intensityPercent > 100) intensityPercent = 100;
     uint32_t duty = (static_cast<uint32_t>(intensityPercent) * 255U) / 100U;
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+    ledcWrite(BoardPins::VIB_IN, duty);
+#else
     ledcWrite(BoardPins::PWM_CH_HAPTIC, duty);
+#endif
     active_ = true;
     stopAtMs_ = millis() + durationMs;
 }
@@ -40,7 +48,11 @@ void HapticManager::confirm() {
 }
 
 void HapticManager::stop() {
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+    ledcWrite(BoardPins::VIB_IN, 0);
+#else
     ledcWrite(BoardPins::PWM_CH_HAPTIC, 0);
+#endif
     active_ = false;
 }
 

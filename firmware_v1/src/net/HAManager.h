@@ -10,7 +10,9 @@ enum class HaDomain : uint8_t {
     LIGHT = 0,
     SWITCH,
     FAN,
-    COVER
+    COVER,
+    INPUT_BOOLEAN,
+    SCRIPT
 };
 
 enum class HaState : uint8_t {
@@ -41,6 +43,7 @@ struct HaEntity {
 class HAManager {
 public:
     static constexpr int MAX_ENTITIES = 32;
+    static constexpr int MAX_CATALOG  = 128;
 
     HAManager(SettingsManager& settings, WiFiManager& wifi);
 
@@ -52,12 +55,22 @@ public:
     void requestReload();
     void requestToggle(int index);
 
-    // Thread-safe getters for UI & CLI
+    // Active (enabled) entities — shown on TFT screen & Web quick controls
+    int  entityCount() const;
+    bool getEntity(int index, HaEntity& out) const;
+
+    // Full catalog fetched from HA — used by Web UI device picker
+    int  catalogCount() const;
+    bool getCatalogEntity(int index, HaEntity& out) const;
+    bool isEntitySelected(const char* entityId) const;
+    void setSelectedEntities(const char* const* ids, int count);
+    void toggleEntitySelected(const char* entityId, bool enable);
+
+    // Thread-safe status getters for UI, Web & CLI
     HaState state() const;
     HaError lastError() const;
     bool    isWsConnected() const;
-    int     entityCount() const;
-    bool    getEntity(int index, HaEntity& out) const;
+    void    getLastDetail(char* out, size_t outSize) const;
     bool    consumeDataChanged();
     bool    consumeWsUpdateEvent();
 
@@ -82,6 +95,10 @@ private:
     ParsedUrl parseUrl(const char* url) const;
     void loadCacheFromNvs();
     void saveCacheToNvs();
+    void loadSelectedFromNvs();
+    void saveSelectedToNvs();
+    void rebuildActiveListLocked();
+    void setDetailLocked(const char* fmt, ...);
 
     bool doRestAuthCheck(const ParsedUrl& u);
     bool doRestFetchEntities(const ParsedUrl& u);
@@ -95,20 +112,30 @@ private:
     mutable SemaphoreHandle_t mutex_ = nullptr;
     TaskHandle_t taskHandle_ = nullptr;
 
+    // Active (enabled) list
     HaEntity entities_[MAX_ENTITIES];
     int      entityCount_ = 0;
 
+    // Full HA catalog (heap-allocated to keep static BSS small)
+    HaEntity* catalog_      = nullptr;
+    int       catalogCount_ = 0;
+
+    // User-selected entity IDs persisted in NVS
+    char selectedIds_[MAX_ENTITIES][48];
+    int  selectedCount_ = 0;
+
     HaState  state_       = HaState::IDLE;
     HaError  lastError_   = HaError::NONE;
+    char     lastDetail_[96] = "Not connected yet";
     bool     wsStarted_   = false;
     bool     wsAuthed_    = false;
     bool     prevWifiOk_  = false;
     uint32_t lastWsRetryMs_ = 0;
 
-    // Pending async commands from UI/CLI
-    volatile bool reqTest_     = false;
-    volatile bool reqReload_   = false;
-    volatile bool reqConfig_   = false;
+    // Pending async commands from UI/CLI/Web
+    volatile bool reqTest_      = false;
+    volatile bool reqReload_    = false;
+    volatile bool reqConfig_    = false;
     volatile int  reqToggleIdx_ = -1;
 
     volatile bool dataChanged_ = false;

@@ -114,8 +114,19 @@ String WiFiManager::ipString() const {
     return String("--");
 }
 
+String WiFiManager::connectedSsid() const {
+    if (state_ == WiFiState::CONNECTED) {
+        return WiFi.SSID();
+    }
+    return String("");
+}
+
 int32_t WiFiManager::rssi() const {
     return (state_ == WiFiState::CONNECTED) ? WiFi.RSSI() : 0;
+}
+
+int32_t WiFiManager::channel() const {
+    return (state_ == WiFiState::CONNECTED) ? WiFi.channel() : 0;
 }
 
 const char* WiFiManager::stateShort() const {
@@ -127,4 +138,73 @@ const char* WiFiManager::stateShort() const {
         case WiFiState::FAILED:     return "ERR";
         default:                    return "OFF";
     }
+}
+
+int WiFiManager::scanNetworks(WiFiScanItem* out, int maxItems) {
+    if (!out || maxItems <= 0) return 0;
+
+    // ESP32-S3 radio scans 2.4GHz band (802.11 b/g/n)
+    int n = WiFi.scanNetworks(false, false, false, 120);
+    if (n <= 0) {
+        WiFi.scanDelete();
+        return 0;
+    }
+
+    String activeSsid = connectedSsid();
+    int count = 0;
+
+    for (int i = 0; i < n; ++i) {
+        String s = WiFi.SSID(i);
+        if (s.length() == 0) continue;
+
+        int32_t r = WiFi.RSSI(i);
+        int32_t ch = WiFi.channel(i);
+        bool sec = (WiFi.encryptionType(i) != WIFI_AUTH_OPEN);
+
+        // Deduplicate by SSID, keeping strongest RSSI
+        int existing = -1;
+        for (int j = 0; j < count; ++j) {
+            if (strcmp(out[j].ssid, s.c_str()) == 0) {
+                existing = j;
+                break;
+            }
+        }
+
+        if (existing >= 0) {
+            if (r > out[existing].rssi) {
+                out[existing].rssi = r;
+                out[existing].channel = ch;
+                out[existing].secured = sec;
+            }
+        } else if (count < maxItems) {
+            memset(&out[count], 0, sizeof(WiFiScanItem));
+            strncpy(out[count].ssid, s.c_str(), sizeof(out[count].ssid) - 1);
+            out[count].rssi = r;
+            out[count].channel = ch;
+            out[count].secured = sec;
+            out[count].connected = (isConnected() && activeSsid.length() > 0 && activeSsid == s);
+            count++;
+        }
+    }
+
+    WiFi.scanDelete();
+
+    // Sort descending by RSSI (strongest first), keeping connected network on top
+    for (int i = 0; i < count - 1; ++i) {
+        for (int j = i + 1; j < count; ++j) {
+            bool swapNeeded = false;
+            if (out[j].connected && !out[i].connected) {
+                swapNeeded = true;
+            } else if (out[i].connected == out[j].connected && out[j].rssi > out[i].rssi) {
+                swapNeeded = true;
+            }
+            if (swapNeeded) {
+                WiFiScanItem tmp = out[i];
+                out[i] = out[j];
+                out[j] = tmp;
+            }
+        }
+    }
+
+    return count;
 }

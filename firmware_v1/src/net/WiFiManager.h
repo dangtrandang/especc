@@ -12,8 +12,18 @@ enum class WiFiState : uint8_t {
     FAILED
 };
 
+struct WiFiScanItem {
+    char    ssid[33];
+    int32_t rssi;
+    int32_t channel;
+    bool    secured;
+    bool    connected;
+};
+
 class WiFiManager {
 public:
+    static constexpr int MAX_SCAN_RESULTS = 20;
+
     WiFiManager(SettingsManager& settings, ClockManager& clock);
 
     void begin();
@@ -25,8 +35,11 @@ public:
     bool isConnected() const { return state_ == WiFiState::CONNECTED; }
     bool isNtpSynced() const { return ntpSaved_; }
     String ipString() const;
+    String connectedSsid() const;
     int32_t rssi() const;
+    int32_t channel() const;
     const char* stateShort() const;
+    int scanNetworks(WiFiScanItem* out, int maxItems);
 
 private:
     void startConnect();

@@ -15,9 +15,11 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
 body{margin:0;padding:14px;font-family:system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--tx)}
 h1{margin:0 0 12px;font-size:20px;display:flex;justify-content:space-between;align-items:center}
 .badge{font-size:12px;padding:3px 8px;border-radius:99px;background:#21262d;border:1px solid var(--bd);color:var(--ac)}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:12px}
+.badge.ok{color:var(--ok);border-color:#238636}
+.badge.err{color:var(--err);border-color:#da3633}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:12px}
 .card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:12px}
-.card h2{margin:0 0 10px;font-size:14px;color:var(--ac);text-transform:uppercase;letter-spacing:.5px}
+.card h2{margin:0 0 10px;font-size:14px;color:var(--ac);text-transform:uppercase;letter-spacing:.5px;display:flex;justify-content:space-between;align-items:center}
 .row{display:flex;justify-content:space-between;align-items:center;margin:6px 0;gap:8px;font-size:14px}
 .val{font-weight:600}
 input,select,button{background:#0d1117;color:var(--tx);border:1px solid var(--bd);border-radius:6px;padding:6px 10px;font-size:13px}
@@ -25,16 +27,36 @@ input[type=range]{padding:0;flex:1}
 input[type=text],input[type=password],input[type=file]{width:100%}
 button{background:#21262d;cursor:pointer;font-weight:600}
 button:hover{border-color:var(--ac)}
+button:disabled{opacity:.5;cursor:not-allowed}
 button.pri{background:#1f6feb;border-color:#1f6feb;color:#fff}
 button.ok{background:#238636;border-color:#238636;color:#fff}
 button.err{background:#da3633;border-color:#da3633;color:#fff}
+button.sm{padding:3px 7px;font-size:11px}
 .btns{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
-.ent{display:flex;justify-content:space-between;align-items:center;padding:6px 8px;background:#0d1117;border:1px solid var(--bd);border-radius:6px;margin:5px 0;font-size:13px}
+.ent{display:flex;justify-content:space-between;align-items:center;padding:6px 8px;background:#0d1117;border:1px solid var(--bd);border-radius:6px;margin:5px 0;font-size:13px;gap:8px}
 .mut{color:var(--mut);font-size:12px}
 .prog{width:100%;height:10px;background:#0d1117;border:1px solid var(--bd);border-radius:99px;overflow:hidden;margin-top:8px}
 .prog>div{height:100%;width:0;background:var(--ok);transition:width .2s}
 .chg{color:var(--warn)}
 .full{color:var(--ok)}
+.errtx{color:var(--err)}
+.oktx{color:var(--ok)}
+.box{background:#0d1117;border:1px solid var(--bd);border-radius:8px;padding:8px;margin:8px 0}
+.scroll{max-height:220px;overflow-y:auto;margin-top:6px}
+.witem{display:flex;justify-content:space-between;align-items:center;padding:6px 8px;border-bottom:1px solid #21262d;cursor:pointer;font-size:13px;gap:8px}
+.witem:last-child{border-bottom:none}
+.witem:hover{background:#161b22}
+.sig{font-family:monospace;font-size:12px;white-space:nowrap}
+.sig-hi{color:var(--ok)}
+.sig-md{color:var(--warn)}
+.sig-lo{color:var(--err)}
+.pitem{display:flex;align-items:center;gap:8px;padding:5px 6px;border-bottom:1px solid #21262d;font-size:12px;cursor:pointer}
+.pitem:last-child{border-bottom:none}
+.pitem:hover{background:#161b22}
+.pitem input[type=checkbox]{width:auto;margin:0;accent-color:var(--ac)}
+.pills{display:flex;gap:4px;flex-wrap:wrap;margin:6px 0}
+.pill{padding:2px 7px;border-radius:99px;font-size:11px;background:#21262d;border:1px solid var(--bd);color:var(--mut);cursor:pointer}
+.pill.act{background:#1f6feb;border-color:#1f6feb;color:#fff}
 </style>
 </head>
 <body>
@@ -138,42 +160,205 @@ button.err{background:#da3633;border-color:#da3633;color:#fff}
 </div>
 
 <div class="card">
-  <h2>Home Assistant</h2>
+  <h2><span>Home Assistant</span><span id="haCntBadge" class="badge">0/0</span></h2>
   <div class="row"><span>Status / WS</span><span id="haSt" class="val">--</span></div>
-  <div class="row"><input id="haUrl" type="text" placeholder="HA URL (https://... or http://...)"></div>
-  <div class="row"><input id="haTok" type="password" placeholder="Access Token (leave blank to keep)"></div>
+  <div id="haDetail" class="mut" style="margin-bottom:6px">--</div>
+  <div class="row"><input id="haUrl" type="text" placeholder="HA URL (https://... hoặc http://192.168.1.x:8123)"></div>
+  <div class="row"><input id="haTok" type="password" placeholder="Access Token (để trống nếu giữ token cũ)"></div>
   <div class="btns">
     <button class="pri" onclick="saveHa()">Save HA</button>
-    <button onclick="post('/api/ha',{reload:true})">Reload Entities</button>
+    <button onclick="haAct({test:true},'Đang test kết nối HA...')">Test</button>
+    <button onclick="haAct({reload:true},'Đang tải danh sách thiết bị...')">Reload</button>
+    <button id="haPickBtn" onclick="togglePicker()">Chọn thiết bị</button>
   </div>
-  <div id="haList" style="margin-top:8px"></div>
+  <div id="haMsg" class="mut" style="margin-top:6px"></div>
+
+  <div id="haPicker" class="box" style="display:none">
+    <div class="row" style="margin:0 0 6px">
+      <b style="font-size:12px">Chọn thiết bị kích hoạt (<span id="pickCnt">0</span>/32)</b>
+      <button class="ok sm" onclick="savePicked()">Lưu danh sách</button>
+    </div>
+    <input id="haSearch" type="text" placeholder="Tìm theo tên hoặc entity_id..." oninput="renderPicker()">
+    <div id="haPills" class="pills"></div>
+    <div id="haPickList" class="scroll"><div class="mut">Đang tải...</div></div>
+  </div>
+
+  <div class="mut" style="margin-top:8px;font-weight:600">Danh sách đang kích hoạt (hiện trên màn hình ESP32):</div>
+  <div id="haList" style="margin-top:4px"></div>
 </div>
 
 <div class="card">
-  <h2>Wi-Fi Settings (NVS)</h2>
-  <div class="row"><input id="wSsid" type="text" placeholder="Wi-Fi SSID"></div>
+  <h2><span>Wi-Fi 2.4GHz (NVS)</span><span id="wBadge" class="badge">--</span></h2>
+  <div id="wCurBox" class="box">
+    <div class="row" style="margin:0"><span>Đang kết nối</span><span id="wCurSsid" class="val">--</span></div>
+    <div class="row" style="margin:4px 0 0"><span class="mut" id="wCurIp">IP: --</span><span id="wCurSig" class="sig">--</span></div>
+  </div>
+  <div class="btns" style="margin-top:0;margin-bottom:6px">
+    <button id="wScanBtn" class="pri" onclick="scanWifi()">Scan Wi-Fi 2.4GHz</button>
+  </div>
+  <div id="wScanList" class="box scroll" style="display:none"></div>
+  <div class="row"><input id="wSsid" type="text" placeholder="Wi-Fi SSID (2.4GHz)"></div>
   <div class="row"><input id="wPass" type="password" placeholder="Wi-Fi Password"></div>
   <div class="btns">
-    <button class="pri" onclick="post('/api/wifi',{ssid:g('wSsid').value,pass:g('wPass').value})">Save &amp; Connect</button>
+    <button class="ok" onclick="saveWifi()">Save &amp; Connect</button>
   </div>
+  <div id="wMsg" class="mut" style="margin-top:6px"></div>
 </div>
 
 </div>
 <script>
 const g=id=>document.getElementById(id);
-let busy=false, otaRunning=false;
+const esc=s=>String(s||'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+let busy=false, otaRunning=false, pickerOpen=false;
+let haCatalog=[], haPicked=new Set(), haDomFilter='all';
+
+function sigInfo(rssi){
+  if(!rssi||rssi===0) return {bars:'----',cls:'mut',txt:'--'};
+  if(rssi>=-55) return {bars:'▂▄▆█',cls:'sig-hi',txt:rssi+'dBm (Rất mạnh)'};
+  if(rssi>=-67) return {bars:'▂▄▆_',cls:'sig-hi',txt:rssi+'dBm (Tốt)'};
+  if(rssi>=-78) return {bars:'▂▄__',cls:'sig-md',txt:rssi+'dBm (Trung bình)'};
+  return {bars:'▂___',cls:'sig-lo',txt:rssi+'dBm (Yếu)'};
+}
+
 async function post(url,body){
   try{
-    await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-    setTimeout(refresh,250);
-  }catch(e){console.error(e);}
+    const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    setTimeout(refresh,300);
+    return r.ok;
+  }catch(e){console.error(e);return false;}
 }
-function saveHa(){
-  const b={url:g('haUrl').value.trim()};
-  if(g('haTok').value.trim()) b.token=g('haTok').value.trim();
-  post('/api/ha',b);
+
+async function saveHa(){
+  const url=g('haUrl').value.trim();
+  const tok=g('haTok').value.trim();
+  if(!url){g('haMsg').textContent='Vui lòng nhập HA URL!';return;}
+  const b={url};
+  if(tok) b.token=tok;
+  g('haMsg').textContent='Đang lưu cấu hình & kết nối lại HA...';
+  const ok=await post('/api/ha',b);
   g('haTok').value='';
+  g('haMsg').textContent=ok?'Đã lưu HA vào NVS! Đang thử kết nối...':'Lỗi gửi cấu hình!';
 }
+
+async function haAct(body,msg){
+  g('haMsg').textContent=msg;
+  await post('/api/ha',body);
+}
+
+async function togglePicker(){
+  pickerOpen=!pickerOpen;
+  g('haPicker').style.display=pickerOpen?'block':'none';
+  if(pickerOpen) await loadCatalog();
+}
+
+async function loadCatalog(){
+  g('haPickList').innerHTML='<div class="mut">Đang tải danh sách thiết bị từ ESP32...</div>';
+  try{
+    const r=await fetch('/api/ha/catalog');
+    const d=await r.json();
+    haCatalog=d.items||[];
+    haPicked=new Set(haCatalog.filter(x=>x.selected).map(x=>x.id));
+    renderPills();
+    renderPicker();
+  }catch(e){
+    g('haPickList').innerHTML='<div class="errtx">Lỗi tải danh sách!</div>';
+  }
+}
+
+function renderPills(){
+  const doms=['all',...new Set(haCatalog.map(x=>x.domain))];
+  g('haPills').innerHTML=doms.map(dm=>`<span class="pill ${haDomFilter===dm?'act':''}" onclick="haDomFilter='${dm}';renderPills();renderPicker()">${dm==='all'?'Tất cả ('+haCatalog.length+')':dm}</span>`).join('');
+}
+
+function renderPicker(){
+  g('pickCnt').textContent=haPicked.size;
+  if(!haCatalog.length){
+    g('haPickList').innerHTML='<div class="mut">Chưa có thiết bị nào từ HA. Bấm Reload trước.</div>';
+    return;
+  }
+  const q=(g('haSearch').value||'').trim().toLowerCase();
+  const list=haCatalog.filter(x=>{
+    if(haDomFilter!=='all'&&x.domain!==haDomFilter) return false;
+    if(q && !x.name.toLowerCase().includes(q) && !x.id.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  if(!list.length){
+    g('haPickList').innerHTML='<div class="mut">Không khớp thiết bị nào.</div>';
+    return;
+  }
+  g('haPickList').innerHTML=list.map(x=>{
+    const chk=haPicked.has(x.id)?'checked':'';
+    return `<label class="pitem"><input type="checkbox" ${chk} onchange="onPickChange('${esc(x.id)}',this.checked)"><div style="flex:1;min-width:0"><b>${esc(x.name)}</b><div class="mut" style="overflow:hidden;text-overflow:ellipsis">${esc(x.id)} · ${esc(x.state)}</div></div></label>`;
+  }).join('');
+}
+
+function onPickChange(id,checked){
+  if(checked){
+    if(haPicked.size>=32){alert('Tối đa 32 thiết bị kích hoạt!');renderPicker();return;}
+    haPicked.add(id);
+  }else{
+    haPicked.delete(id);
+  }
+  g('pickCnt').textContent=haPicked.size;
+}
+
+async function savePicked(){
+  const ids=[...haPicked];
+  g('haMsg').textContent='Đang lưu '+ids.length+' thiết bị kích hoạt...';
+  const ok=await post('/api/ha',{select:ids});
+  g('haMsg').textContent=ok?('Đã lưu '+ids.length+' thiết bị kích hoạt vào NVS!'):'Lưu thất bại!';
+  if(ok){pickerOpen=false;g('haPicker').style.display='none';}
+}
+
+async function unpickOne(id){
+  await post('/api/ha',{pick:{id,enabled:false}});
+  haPicked.delete(id);
+  if(pickerOpen) renderPicker();
+}
+
+async function scanWifi(){
+  const btn=g('wScanBtn');
+  btn.disabled=true;
+  btn.textContent='Đang quét 2.4GHz...';
+  g('wMsg').textContent='Đang quét các mạng Wi-Fi 2.4GHz gần nhất...';
+  try{
+    const r=await fetch('/api/wifi/scan');
+    const d=await r.json();
+    const nets=d.networks||[];
+    const el=g('wScanList');
+    el.style.display='block';
+    if(!nets.length){
+      el.innerHTML='<div class="mut">Không tìm thấy mạng Wi-Fi 2.4GHz nào.</div>';
+    }else{
+      el.innerHTML=nets.map(n=>{
+        const s=sigInfo(n.rssi);
+        const lock=n.sec?'🔒':'🔓';
+        const tag=n.connected?' <span class="badge ok" style="font-size:10px;padding:1px 6px">CONNECTED</span>':'';
+        return `<div class="witem" onclick="pickWifi('${esc(n.ssid)}')"><div><b>${esc(n.ssid)}</b>${tag}<div class="mut">${lock} CH ${n.ch} · ${n.rssi}dBm</div></div><span class="sig ${s.cls}">${s.bars}</span></div>`;
+      }).join('');
+    }
+    g('wMsg').textContent='Tìm thấy '+nets.length+' mạng 2.4GHz. Bấm vào mạng để chọn SSID.';
+  }catch(e){
+    g('wMsg').textContent='Lỗi quét Wi-Fi!';
+  }
+  btn.disabled=false;
+  btn.textContent='Scan Wi-Fi 2.4GHz';
+}
+
+function pickWifi(ssid){
+  g('wSsid').value=ssid;
+  g('wPass').focus();
+  g('wMsg').textContent='Đã chọn SSID "'+ssid+'". Nhập mật khẩu rồi bấm Save & Connect.';
+}
+
+async function saveWifi(){
+  const ssid=g('wSsid').value.trim();
+  const pass=g('wPass').value;
+  if(!ssid){g('wMsg').textContent='Vui lòng nhập hoặc chọn Wi-Fi SSID!';return;}
+  g('wMsg').textContent='Đang lưu & kết nối tới "'+ssid+'"...';
+  await post('/api/wifi',{ssid,pass});
+}
+
 function uploadOta(){
   const f=g('otaFile').files[0];
   if(!f){alert('Chọn file firmware.bin trước!');return;}
@@ -211,6 +396,7 @@ function uploadOta(){
   };
   xhr.send(fd);
 }
+
 async function refresh(){
   if(busy||otaRunning) return;
   busy=true;
@@ -228,12 +414,23 @@ async function refresh(){
       pEl.textContent=d.power.label;
       pEl.className='val';
     }
-    g('wifi').textContent=d.wifi.ssid+' · '+d.wifi.ip+' ('+d.wifi.rssi+'dBm)';
+
+    // Wi-Fi status (System card + Wi-Fi card)
+    const ws=sigInfo(d.wifi.rssi);
+    g('wifi').textContent=(d.wifi.ssid||'--')+' · '+d.wifi.ip+' ('+d.wifi.rssi+'dBm)';
+    g('wBadge').textContent=d.wifi.connected?'CONNECTED':'OFFLINE';
+    g('wBadge').className='badge '+(d.wifi.connected?'ok':'err');
+    g('wCurSsid').textContent=d.wifi.connected?(d.wifi.ssid+' (CH '+d.wifi.channel+')'):'Chưa kết nối';
+    g('wCurIp').textContent='IP: '+d.wifi.ip;
+    g('wCurSig').textContent=ws.bars+' '+ws.txt;
+    g('wCurSig').className='sig '+ws.cls;
+
     g('sys').textContent=Math.round(d.sys.freeHeap/1024)+'KB · '+d.sys.uptime+'s';
     g('temp').textContent=d.sensors.bmpReady?(d.sensors.temp.toFixed(2)+' °C'):'ERR';
     g('press').textContent=d.sensors.bmpReady?(d.sensors.press.toFixed(1)+' hPa'):'ERR';
     g('acc').textContent=d.sensors.qmiReady?(d.sensors.ax.toFixed(2)+', '+d.sensors.ay.toFixed(2)+', '+d.sensors.az.toFixed(2)):'ERR';
     g('gyr').textContent=d.sensors.qmiReady?(d.sensors.gx.toFixed(1)+', '+d.sensors.gy.toFixed(1)+', '+d.sensors.gz.toFixed(1)):'ERR';
+
     if(document.activeElement!==g('bl')) g('bl').value=d.display.brightness;
     g('blVal').textContent=d.display.brightness;
     if(document.activeElement!==g('rot')) g('rot').value=String(d.display.rotation);
@@ -245,17 +442,31 @@ async function refresh(){
     g('hapIntVal').textContent=d.haptic.intensity;
     if(document.activeElement!==g('hapDur')) g('hapDur').value=d.haptic.duration;
     g('hapDurVal').textContent=d.haptic.duration;
+
     g('bleSt').textContent=d.ble.state+' · ACK:'+d.ble.ack+' ('+d.ble.acks+')';
     g('bleMsg').textContent='TX:'+(d.ble.lastTx||'-')+' | RX:'+(d.ble.lastRx||'-');
+
+    // Home Assistant
     g('haSt').textContent=d.ha.state+' · WS:'+(d.ha.ws?'OK':'NO')+' · Tok:'+(d.ha.tokenSet?'SET':'NO');
+    g('haSt').className='val '+(d.ha.ws||d.ha.state==='OK'?'oktx':(d.ha.state==='LOAD...'?'chg':'errtx'));
+    g('haDetail').textContent=d.ha.detail||'';
+    g('haCntBadge').textContent=(d.ha.activeCount||0)+'/'+(d.ha.catalogCount||0)+' active';
     if(document.activeElement!==g('haUrl')&&!g('haUrl').value&&d.ha.url) g('haUrl').value=d.ha.url;
-    if(document.activeElement!==g('wSsid')&&!g('wSsid').value&&d.wifi.ssid) g('wSsid').value=d.wifi.ssid;
+    if(document.activeElement!==g('wSsid')&&!g('wSsid').value&&d.wifi.savedSsid) g('wSsid').value=d.wifi.savedSsid;
+
     let html='';
     (d.ha.entities||[]).forEach((e,i)=>{
       const on=(e.state==='on'||e.state==='open');
-      html+=`<div class="ent"><div><b>${e.name}</b><div class="mut">${e.id}</div></div><button class="${on?'ok':''}" onclick="post('/api/ha',{toggle:${i}})">${e.state.toUpperCase()}</button></div>`;
+      html+=`<div class="ent"><div style="min-width:0;flex:1"><b>${esc(e.name)}</b><div class="mut" style="overflow:hidden;text-overflow:ellipsis">${esc(e.id)}</div></div><div style="display:flex;gap:4px"><button class="${on?'ok':''} sm" onclick="post('/api/ha',{toggle:${i}})">${esc(e.state).toUpperCase()}</button><button class="sm" title="Bỏ kích hoạt" onclick="unpickOne('${esc(e.id)}')">✕</button></div></div>`;
     });
-    g('haList').innerHTML=html||'<div class="mut">No entities loaded yet</div>';
+    if(!html){
+      if((d.ha.catalogCount||0)>0){
+        html=`<div class="mut">Đã tải <b>${d.ha.catalogCount}</b> thiết bị từ HA. Bấm <b>Chọn thiết bị</b> ở trên để tick chọn các thiết bị muốn kích hoạt!</div>`;
+      }else{
+        html='<div class="mut">Chưa có thiết bị nào được kích hoạt.</div>';
+      }
+    }
+    g('haList').innerHTML=html;
   }catch(e){g('topBadge').textContent='OFFLINE';}
   busy=false;
 }
@@ -294,6 +505,8 @@ void WebManager::begin() {
 void WebManager::registerRoutes() {
     server_.on("/", HTTP_GET, [this]() { handleRoot(); });
     server_.on("/api/status", HTTP_GET, [this]() { handleStatus(); });
+    server_.on("/api/wifi/scan", HTTP_GET, [this]() { handleWifiScan(); });
+    server_.on("/api/ha/catalog", HTTP_GET, [this]() { handleHaCatalog(); });
     server_.on("/api/display", HTTP_POST, [this]() { handleDisplay(); });
     server_.on("/api/haptic", HTTP_POST, [this]() { handleHaptic(); });
     server_.on("/api/ble", HTTP_POST, [this]() { handleBle(); });
@@ -353,10 +566,14 @@ void WebManager::handleStatus() {
     doc["power"]["percent"]      = ps.batteryPercent;
     doc["power"]["label"]        = pwrShort;
 
-    doc["wifi"]["state"] = wifi_.stateShort();
-    doc["wifi"]["ssid"]  = cfg.wifiSsid;
-    doc["wifi"]["ip"]    = wifi_.ipString();
-    doc["wifi"]["rssi"]  = wifi_.rssi();
+    String curSsid = wifi_.connectedSsid();
+    doc["wifi"]["connected"] = wifi_.isConnected();
+    doc["wifi"]["state"]     = wifi_.stateShort();
+    doc["wifi"]["ssid"]      = curSsid.length() ? curSsid : String(cfg.wifiSsid);
+    doc["wifi"]["savedSsid"] = cfg.wifiSsid;
+    doc["wifi"]["ip"]        = wifi_.ipString();
+    doc["wifi"]["rssi"]      = wifi_.rssi();
+    doc["wifi"]["channel"]   = wifi_.channel();
 
     doc["display"]["brightness"] = cfg.brightness;
     doc["display"]["rotation"]   = cfg.screenRotation;
@@ -385,10 +602,16 @@ void WebManager::handleStatus() {
     doc["ble"]["lastTx"] = ble_.lastTx();
     doc["ble"]["lastRx"] = ble_.lastRx();
 
-    doc["ha"]["state"]    = ha_.stateShort();
-    doc["ha"]["ws"]       = ha_.isWsConnected();
-    doc["ha"]["url"]      = cfg.haUrl;
-    doc["ha"]["tokenSet"] = (cfg.haToken[0] != '\0');
+    char haDet[96];
+    ha_.getLastDetail(haDet, sizeof(haDet));
+    doc["ha"]["state"]        = ha_.stateShort();
+    doc["ha"]["ws"]           = ha_.isWsConnected();
+    doc["ha"]["url"]          = cfg.haUrl;
+    doc["ha"]["tokenSet"]     = (cfg.haToken[0] != '\0');
+    doc["ha"]["detail"]       = haDet;
+    doc["ha"]["catalogCount"] = ha_.catalogCount();
+    doc["ha"]["activeCount"]  = ha_.entityCount();
+
     JsonArray arr = doc["ha"]["entities"].to<JsonArray>();
     int cnt = ha_.entityCount();
     for (int i = 0; i < cnt; ++i) {
@@ -401,6 +624,52 @@ void WebManager::handleStatus() {
         }
     }
 
+    String out;
+    serializeJson(doc, out);
+    server_.send(200, "application/json", out);
+}
+
+void WebManager::handleWifiScan() {
+    WiFiScanItem items[WiFiManager::MAX_SCAN_RESULTS];
+    int count = wifi_.scanNetworks(items, WiFiManager::MAX_SCAN_RESULTS);
+
+    JsonDocument doc;
+    doc["connected"] = wifi_.isConnected();
+    doc["ssid"]      = wifi_.connectedSsid();
+    doc["ip"]        = wifi_.ipString();
+    doc["rssi"]      = wifi_.rssi();
+    doc["channel"]   = wifi_.channel();
+
+    JsonArray nets = doc["networks"].to<JsonArray>();
+    for (int i = 0; i < count; ++i) {
+        JsonObject o = nets.add<JsonObject>();
+        o["ssid"]      = items[i].ssid;
+        o["rssi"]      = items[i].rssi;
+        o["ch"]        = items[i].channel;
+        o["sec"]       = items[i].secured;
+        o["connected"] = items[i].connected;
+    }
+
+    String out;
+    serializeJson(doc, out);
+    server_.send(200, "application/json", out);
+}
+
+void WebManager::handleHaCatalog() {
+    JsonDocument doc;
+    JsonArray items = doc["items"].to<JsonArray>();
+    int total = ha_.catalogCount();
+    for (int i = 0; i < total; ++i) {
+        HaEntity e;
+        if (ha_.getCatalogEntity(i, e)) {
+            JsonObject o = items.add<JsonObject>();
+            o["id"]       = e.entityId;
+            o["name"]     = e.friendlyName;
+            o["state"]    = e.state;
+            o["domain"]   = HAManager::domainName(e.domain);
+            o["selected"] = ha_.isEntitySelected(e.entityId);
+        }
+    }
     String out;
     serializeJson(doc, out);
     server_.send(200, "application/json", out);
@@ -566,11 +835,33 @@ void WebManager::handleHa() {
         settings_.save();
         ha_.onConfigUpdated();
     }
+    if (doc["test"] | false) {
+        ha_.requestTest();
+    }
     if (doc["reload"] | false) {
         ha_.requestReload();
     }
     if (doc["toggle"].is<int>()) {
         ha_.requestToggle(doc["toggle"].as<int>());
+    }
+    if (doc["select"].is<JsonArray>()) {
+        JsonArray arr = doc["select"].as<JsonArray>();
+        const char* ptrs[HAManager::MAX_ENTITIES];
+        int cnt = 0;
+        for (JsonVariant v : arr) {
+            if (cnt >= HAManager::MAX_ENTITIES) break;
+            if (v.is<const char*>()) {
+                ptrs[cnt++] = v.as<const char*>();
+            }
+        }
+        ha_.setSelectedEntities(ptrs, cnt);
+    }
+    if (doc["pick"].is<JsonObject>()) {
+        const char* id = doc["pick"]["id"] | "";
+        bool en = doc["pick"]["enabled"] | false;
+        if (id[0] != '\0') {
+            ha_.toggleEntitySelected(id, en);
+        }
     }
     ui_.forceRedraw();
     server_.send(200, "application/json", "{\"ok\":true}");

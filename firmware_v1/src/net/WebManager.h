@@ -38,7 +38,9 @@ private:
     void handleHaptic();
     void handleBle();
     void handleWifi();
+    void handleWifiScan();
     void handleHa();
+    void handleHaCatalog();
     void handleSystem();
     void handleOtaDone();
     void handleOtaUpload();

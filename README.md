@@ -46,7 +46,7 @@ especc/
 | **G1 – Nền tảng** | `TFT_eSPI` + Sprite, PWM `GPIO45`/`GPIO15`, Encoder ISR, BMP280, QMI8658C, `USB / --%` | **PASS** |
 | **G2 – Giao diện** | Đồng hồ, 4 Wallpaper, Lịch tháng, Trang cảm biến, Menu, Cài đặt & Chỉnh đồng hồ lưu NVS | **PASS** |
 | **G3 – Kết nối** | Wi-Fi lưu NVS, đồng bộ giờ NTP (GMT+7), BLE (`TS-ESP32-S3`, NUS UUID, gửi/nhận + ACK) | **Wi-Fi/NTP: PASS** · **BLE RX/TX: đã kiểm thử** |
-| **G4 – Home Assistant** | `HAManager` (REST HTTPS/HTTP streaming lọc `light/switch/fan/cover`, cache NVS, WSS `state_changed`, UI & CLI che token) | **Đã build & test CLI/NVS** *(chưa kiểm chứng REST/WSS qua Cloudflare ECDSA do mbedTLS trên Arduino-ESP32 2.x tắt `ECDHE-ECDSA`)* |
+| **G4 – Home Assistant & Web Dashboard** | `HAManager` (REST HTTPS HTTP/1.1 chunked + WSS `state_changed` qua VPS/Cloudflare TLS 1.3, catalog 128 thiết bị + chọn lọc tối đa 32 thiết bị kích hoạt lưu NVS), `WebManager` (Dashboard, OTA, Wi-Fi 2.4GHz scan & trạng thái sóng) | **PASS** *(đã kiểm chứng thực tế qua VPS/Cloudflare: `WS OK`, tải 68 thiết bị, scan 12 mạng Wi-Fi 2.4GHz)* |
 | **G5 – Hoàn thiện** | Tối ưu pin LiPo, kiểm thử dài hạn | Chưa triển khai |
 
 > **Phạm vi khóa chặt:** Chưa triển khai Game câu cá, Virtual Pet, Android BLE Gateway hay điều khiển HA qua điện thoại.
@@ -83,5 +83,32 @@ Tất cả thông tin nhạy cảm (mật khẩu Wi-Fi, URL & Long-Lived Access 
 | `ha set_token <token>` | Lưu HA Access Token vào NVS (ẩn khi hiển thị) |
 | `ha status` | Xem trạng thái HA, WebSocket, URL, token đã che và danh sách thiết bị |
 | `ha test` | Kiểm tra REST `/api/`, tải danh sách entity và kết nối WebSocket |
-| `ha reload` | Tải lại danh sách entity (`light`, `switch`, `fan`, `cover`) |
+| `ha reload` | Tải lại danh sách entity (`light`, `switch`, `fan`, `cover`, `input_boolean`, `script`) |
 | `ha toggle <idx>` | Bật/tắt nhanh entity theo chỉ số |
+
+---
+
+## 6. Nhật ký sửa lỗi & Nâng cấp (Wi-Fi 2.4GHz, Home Assistant Cloudflare TLS 1.3 & Chọn thiết bị)
+
+### 6.1. Fix lỗi Home Assistant `OFFLINE` (`TLS -30592`) khi chạy qua VPS / Cloudflare
+* **Nguyên nhân:** Core cũ `espressif32` (Arduino-ESP32 `2.0.14` / ESP-IDF 4.4 / mbedTLS 2.28) bị Cloudflare trả về `MBEDTLS_ERR_SSL_FATAL_ALERT_MESSAGE (-30592)` trong quá trình bắt tay TLS. Ngoài ra `doRestFetchEntities()` trước đây ép dùng `http.useHTTP10(true)` dễ bị reverse proxy từ chối và chỉ tạm dừng WebSocket khi `freeHeap < 75KB`.
+* **Cách khắc phục:**
+  1. **Nâng cấp core sang Arduino-ESP32 3.1.1 (ESP-IDF 5.3 / mbedTLS 3.6 + TLS 1.3)** qua `pioarduino` (`53.03.11`) trong `firmware_v1/platformio.ini`.
+  2. **Đổi bảng phân vùng sang `min_spiffs.csv`** (2 slot OTA × 1.9MB, firmware chiếm ~80.9%) để đủ dung lượng cho core 3.x và vẫn hỗ trợ cập nhật **OTA qua Wi-Fi** (lần đầu chuyển phân vùng cần nạp qua USB-C để cập nhật `bootloader.bin` và `partitions.bin`).
+  3. **Tương thích API Arduino-ESP32 3.x:**
+     * Thêm cờ **`-DUSE_FSPI_PORT=1`** cho `TFT_eSPI` trên ESP32-S3 (khắc phục lỗi crash `StoreProhibited` `EXCVADDR: 0x00000010` trong `TFT_eSPI::begin_tft_write()` vì `FSPI` đổi sang `0` ở IDF 5.x).
+     * Cập nhật LEDC PWM (`ledcAttach` / `ledcWrite` theo pin) trong `DisplayDriver.cpp` và `HapticManager.cpp`, bổ sung `#include <string>` trong `BLEManager.h`.
+  4. **Cải thiện luồng HTTP/HTTPS & chẩn đoán trong `HAManager.cpp`:**
+     * Bỏ `useHTTP10(true)`, bổ sung `ChunkedHttpStream` giải mã chuẩn **HTTP/1.1 `Transfer-Encoding: chunked`**.
+     * Thiết lập ALPN `http/1.1`, `User-Agent`, luôn tạm dừng WebSocket trước khi mở kết nối HTTPS REST để tránh phân mảnh heap TLS.
+     * Trả về thông báo lỗi chi tiết (`ha.detail`: DNS / TLS / HTTP / số thiết bị) lên Web UI.
+
+### 6.2. Cơ chế chọn thiết bị Home Assistant kích hoạt (Active Entity Picker)
+* Tách dữ liệu trong `HAManager` thành 2 lớp:
+  * **Catalog (`MAX_CATALOG = 128`):** Chứa toàn bộ thiết bị hỗ trợ (`light`, `switch`, `fan`, `cover`, `input_boolean`, `script`) tải từ `/api/states`, phục vụ qua `GET /api/ha/catalog`.
+  * **Danh sách kích hoạt (`MAX_ENTITIES = 32`):** Chỉ gồm các thiết bị người dùng tự tick chọn, lưu vĩnh viễn vào NVS (`ha_cache` / `sel_v1`).
+* Trên Web Dashboard (`http://<ESP32-IP>/`), card **Home Assistant** có nút **Chọn thiết bị**, ô tìm kiếm, bộ lọc theo domain và checkbox chọn nhanh. Chỉ các thiết bị được kích hoạt mới hiển thị trên màn hình ESP32 và khung điều khiển nhanh.
+
+### 6.3. Quét mạng Wi-Fi 2.4GHz & Hiển thị trạng thái sóng
+* Bổ sung `WiFiManager::scanNetworks()` và endpoint `GET /api/wifi/scan` quét các mạng 2.4GHz xung quanh (lọc trùng SSID giữ RSSI mạnh nhất, sắp xếp theo độ mạnh sóng, đánh dấu `CONNECTED`).
+* Card **Wi-Fi 2.4GHz (NVS)** trên Web Dashboard hiển thị trạng thái kết nối thực tế (`WiFi.SSID()`, kênh, IP, dBm + vạch sóng màu) và cho phép bấm trực tiếp vào mạng quét được để điền SSID.

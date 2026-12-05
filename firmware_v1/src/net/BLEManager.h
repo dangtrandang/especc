@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Arduino.h>
+#include <string>
 
 enum class BleState : uint8_t {
     OFF = 0,
