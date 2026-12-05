@@ -1,0 +1,44 @@
+#pragma once
+
+#include <Arduino.h>
+
+struct AppSettings {
+    uint8_t  brightness       = 80;    // 10..100 %
+    uint8_t  wallpaperId      = 0;     // 0..3
+    bool     hapticEnabled    = true;
+    uint8_t  hapticIntensity  = 80;    // 20..100 %
+    uint16_t hapticDurationMs = 45;    // 20..120 ms
+    bool     clock24h         = true;
+    bool     wifiEnabled      = false;
+    bool     bleEnabled       = false;
+
+    // Wi-Fi credentials stored in NVS
+    char     wifiSsid[33]     = "";
+    char     wifiPass[65]     = "";
+
+    // Saved manual/NTP clock baseline
+    uint16_t savedYear        = 2026;
+    uint8_t  savedMonth       = 12;
+    uint8_t  savedDay         = 5;
+    uint8_t  savedHour        = 15;
+    uint8_t  savedMinute      = 30;
+};
+
+class SettingsManager {
+public:
+    static constexpr uint8_t WALLPAPER_COUNT = 4;
+
+    bool begin();
+    bool save();
+
+    AppSettings& get() { return settings_; }
+    const AppSettings& get() const { return settings_; }
+
+    void setWifiCredentials(const char* ssid, const char* pass);
+
+    static const char* wallpaperName(uint8_t id);
+
+private:
+    AppSettings settings_;
+    bool initialized_ = false;
+};

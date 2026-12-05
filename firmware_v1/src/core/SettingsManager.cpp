@@ -1,0 +1,104 @@
+#include "SettingsManager.h"
+#include <Preferences.h>
+#include <string.h>
+
+namespace {
+    constexpr const char* NVS_NAMESPACE = "fw_v1_cfg";
+}
+
+bool SettingsManager::begin() {
+    Preferences prefs;
+    if (!prefs.begin(NVS_NAMESPACE, true)) {
+        if (prefs.begin(NVS_NAMESPACE, false)) {
+            prefs.end();
+            initialized_ = true;
+            return save();
+        }
+        return false;
+    }
+
+    settings_.brightness       = prefs.getUChar("bright", 80);
+    settings_.wallpaperId      = prefs.getUChar("wall", 0);
+    settings_.hapticEnabled    = prefs.getBool("hap_en", true);
+    settings_.hapticIntensity  = prefs.getUChar("hap_int", 80);
+    settings_.hapticDurationMs = prefs.getUShort("hap_dur", 45);
+    settings_.clock24h         = prefs.getBool("clk24", true);
+    settings_.wifiEnabled      = prefs.getBool("wifi_en", false);
+    settings_.bleEnabled       = prefs.getBool("ble_en", false);
+
+    String ssid = prefs.getString("w_ssid", "");
+    String pass = prefs.getString("w_pass", "");
+    strncpy(settings_.wifiSsid, ssid.c_str(), sizeof(settings_.wifiSsid) - 1);
+    settings_.wifiSsid[sizeof(settings_.wifiSsid) - 1] = '\0';
+    strncpy(settings_.wifiPass, pass.c_str(), sizeof(settings_.wifiPass) - 1);
+    settings_.wifiPass[sizeof(settings_.wifiPass) - 1] = '\0';
+
+    settings_.savedYear        = prefs.getUShort("yr", 2026);
+    settings_.savedMonth       = prefs.getUChar("mo", 12);
+    settings_.savedDay         = prefs.getUChar("dy", 5);
+    settings_.savedHour        = prefs.getUChar("hr", 15);
+    settings_.savedMinute      = prefs.getUChar("mn", 30);
+
+    prefs.end();
+
+    if (settings_.brightness < 10) settings_.brightness = 10;
+    if (settings_.brightness > 100) settings_.brightness = 100;
+    if (settings_.wallpaperId >= WALLPAPER_COUNT) settings_.wallpaperId = 0;
+    if (settings_.hapticIntensity < 20) settings_.hapticIntensity = 20;
+    if (settings_.hapticIntensity > 100) settings_.hapticIntensity = 100;
+    if (settings_.hapticDurationMs < 20) settings_.hapticDurationMs = 20;
+    if (settings_.hapticDurationMs > 120) settings_.hapticDurationMs = 120;
+    if (settings_.savedYear < 2024 || settings_.savedYear > 2099) settings_.savedYear = 2026;
+    if (settings_.savedMonth < 1 || settings_.savedMonth > 12) settings_.savedMonth = 12;
+    if (settings_.savedDay < 1 || settings_.savedDay > 31) settings_.savedDay = 5;
+    if (settings_.savedHour > 23) settings_.savedHour = 15;
+    if (settings_.savedMinute > 59) settings_.savedMinute = 30;
+
+    initialized_ = true;
+    return true;
+}
+
+bool SettingsManager::save() {
+    if (!initialized_) return false;
+    Preferences prefs;
+    if (!prefs.begin(NVS_NAMESPACE, false)) return false;
+
+    prefs.putUChar("bright",   settings_.brightness);
+    prefs.putUChar("wall",     settings_.wallpaperId);
+    prefs.putBool("hap_en",    settings_.hapticEnabled);
+    prefs.putUChar("hap_int",  settings_.hapticIntensity);
+    prefs.putUShort("hap_dur", settings_.hapticDurationMs);
+    prefs.putBool("clk24",     settings_.clock24h);
+    prefs.putBool("wifi_en",   settings_.wifiEnabled);
+    prefs.putBool("ble_en",    settings_.bleEnabled);
+    prefs.putString("w_ssid",  settings_.wifiSsid);
+    prefs.putString("w_pass",  settings_.wifiPass);
+
+    prefs.putUShort("yr",      settings_.savedYear);
+    prefs.putUChar("mo",       settings_.savedMonth);
+    prefs.putUChar("dy",       settings_.savedDay);
+    prefs.putUChar("hr",       settings_.savedHour);
+    prefs.putUChar("mn",       settings_.savedMinute);
+
+    prefs.end();
+    return true;
+}
+
+void SettingsManager::setWifiCredentials(const char* ssid, const char* pass) {
+    if (!ssid) ssid = "";
+    if (!pass) pass = "";
+    strncpy(settings_.wifiSsid, ssid, sizeof(settings_.wifiSsid) - 1);
+    settings_.wifiSsid[sizeof(settings_.wifiSsid) - 1] = '\0';
+    strncpy(settings_.wifiPass, pass, sizeof(settings_.wifiPass) - 1);
+    settings_.wifiPass[sizeof(settings_.wifiPass) - 1] = '\0';
+}
+
+const char* SettingsManager::wallpaperName(uint8_t id) {
+    switch (id) {
+        case 0:  return "Night Sky";
+        case 1:  return "Cyber Grid";
+        case 2:  return "Sunset";
+        case 3:  return "Minimal";
+        default: return "Night Sky";
+    }
+}

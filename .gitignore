@@ -1,0 +1,12 @@
+# PlatformIO build outputs
+.pio/
+**/.pio/
+
+# Local flash backup binary (kept locally, not tracked in git)
+backup/*.bin
+
+# Editor / OS
+.vscode/
+*.log
+.DS_Store
+Thumbs.db
