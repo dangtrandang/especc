@@ -5,6 +5,7 @@
 struct AppSettings {
     uint8_t  brightness       = 80;    // 10..100 %
     uint16_t screenTimeoutSec = 30;    // 0=OFF, 15, 30, 60, 120 seconds
+    uint8_t  screenRotation   = 1;     // 1 = Normal (0 deg), 3 = Flipped (180 deg)
     uint8_t  wallpaperId      = 0;     // 0..3
     bool     hapticEnabled    = true;
     uint8_t  hapticIntensity  = 80;    // 20..100 %

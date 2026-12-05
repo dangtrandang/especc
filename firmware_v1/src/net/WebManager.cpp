@@ -1,5 +1,6 @@
 #include "WebManager.h"
 #include <ArduinoJson.h>
+#include <Update.h>
 
 namespace {
 const char INDEX_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
@@ -21,7 +22,7 @@ h1{margin:0 0 12px;font-size:20px;display:flex;justify-content:space-between;ali
 .val{font-weight:600}
 input,select,button{background:#0d1117;color:var(--tx);border:1px solid var(--bd);border-radius:6px;padding:6px 10px;font-size:13px}
 input[type=range]{padding:0;flex:1}
-input[type=text],input[type=password]{width:100%}
+input[type=text],input[type=password],input[type=file]{width:100%}
 button{background:#21262d;cursor:pointer;font-weight:600}
 button:hover{border-color:var(--ac)}
 button.pri{background:#1f6feb;border-color:#1f6feb;color:#fff}
@@ -30,6 +31,10 @@ button.err{background:#da3633;border-color:#da3633;color:#fff}
 .btns{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .ent{display:flex;justify-content:space-between;align-items:center;padding:6px 8px;background:#0d1117;border:1px solid var(--bd);border-radius:6px;margin:5px 0;font-size:13px}
 .mut{color:var(--mut);font-size:12px}
+.prog{width:100%;height:10px;background:#0d1117;border:1px solid var(--bd);border-radius:99px;overflow:hidden;margin-top:8px}
+.prog>div{height:100%;width:0;background:var(--ok);transition:width .2s}
+.chg{color:var(--warn)}
+.full{color:var(--ok)}
 </style>
 </head>
 <body>
@@ -39,7 +44,7 @@ button.err{background:#da3633;border-color:#da3633;color:#fff}
 <div class="card">
   <h2>System &amp; Power</h2>
   <div class="row"><span>Clock</span><span id="clk" class="val">--</span></div>
-  <div class="row"><span>Power / Battery</span><span id="pwr" class="val">--</span></div>
+  <div class="row"><span>Battery / Charge</span><span id="pwr" class="val">--</span></div>
   <div class="row"><span>Wi-Fi</span><span id="wifi" class="val">--</span></div>
   <div class="row"><span>Free Heap / Uptime</span><span id="sys" class="val">--</span></div>
   <div class="btns">
@@ -57,8 +62,14 @@ button.err{background:#da3633;border-color:#da3633;color:#fff}
 </div>
 
 <div class="card">
-  <h2>Display &amp; Timeout</h2>
+  <h2>Display, Rotate &amp; Timeout</h2>
   <div class="row"><span>Brightness (<b id="blVal">80</b>%)</span><input id="bl" type="range" min="10" max="100" step="10" onchange="post('/api/display',{brightness:+this.value})"></div>
+  <div class="row"><span>Screen Rotate</span>
+    <select id="rot" onchange="post('/api/display',{rotation:+this.value})">
+      <option value="1">Normal (0°)</option>
+      <option value="3">Flipped (180°)</option>
+    </select>
+  </div>
   <div class="row"><span>Screen Timeout</span>
     <select id="scrTo" onchange="post('/api/display',{timeout:+this.value})">
       <option value="0">Never (OFF)</option>
@@ -85,7 +96,19 @@ button.err{background:#da3633;border-color:#da3633;color:#fff}
   <div class="btns">
     <button class="ok" onclick="post('/api/display',{wake:true})">Wake Screen</button>
     <button onclick="post('/api/display',{sleep:true})">Sleep Now</button>
+    <button class="pri" onclick="post('/api/display',{rotation:g('rot').value==='1'?3:1})">Flip 180°</button>
   </div>
+</div>
+
+<div class="card">
+  <h2>Firmware OTA Update</h2>
+  <div class="mut">Chọn file <code>firmware.bin</code> để nạp không dây qua Wi-Fi (OTA).</div>
+  <div class="row"><input id="otaFile" type="file" accept=".bin"></div>
+  <div class="btns">
+    <button id="otaBtn" class="pri" onclick="uploadOta()">Upload &amp; Update OTA</button>
+  </div>
+  <div class="prog"><div id="otaBar"></div></div>
+  <div id="otaMsg" class="mut" style="margin-top:6px">Ready</div>
 </div>
 
 <div class="card">
@@ -138,7 +161,7 @@ button.err{background:#da3633;border-color:#da3633;color:#fff}
 </div>
 <script>
 const g=id=>document.getElementById(id);
-let busy=false;
+let busy=false, otaRunning=false;
 async function post(url,body){
   try{
     await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -151,15 +174,60 @@ function saveHa(){
   post('/api/ha',b);
   g('haTok').value='';
 }
+function uploadOta(){
+  const f=g('otaFile').files[0];
+  if(!f){alert('Chọn file firmware.bin trước!');return;}
+  if(!f.name.endsWith('.bin')){alert('Chỉ hỗ trợ file .bin!');return;}
+  otaRunning=true;
+  g('otaBtn').disabled=true;
+  g('otaBar').style.width='0%';
+  g('otaMsg').textContent='Uploading '+f.name+' ('+Math.round(f.size/1024)+' KB)...';
+  const fd=new FormData();
+  fd.append('firmware',f,f.name);
+  const xhr=new XMLHttpRequest();
+  xhr.open('POST','/api/ota',true);
+  xhr.upload.onprogress=e=>{
+    if(e.lengthComputable){
+      const p=Math.round((e.loaded/e.total)*100);
+      g('otaBar').style.width=p+'%';
+      g('otaMsg').textContent='Uploading: '+p+'%';
+    }
+  };
+  xhr.onload=()=>{
+    if(xhr.status===200){
+      g('otaBar').style.width='100%';
+      g('otaMsg').textContent='OTA OK! Device rebooting... reloading in 6s';
+      setTimeout(()=>location.reload(),6000);
+    }else{
+      g('otaMsg').textContent='OTA FAILED: '+xhr.responseText;
+      g('otaBtn').disabled=false;
+      otaRunning=false;
+    }
+  };
+  xhr.onerror=()=>{
+    g('otaMsg').textContent='Upload network error';
+    g('otaBtn').disabled=false;
+    otaRunning=false;
+  };
+  xhr.send(fd);
+}
 async function refresh(){
-  if(busy) return;
+  if(busy||otaRunning) return;
   busy=true;
   try{
     const r=await fetch('/api/status');
     const d=await r.json();
     g('topBadge').textContent=d.display.sleeping?'SCREEN SLEEP':'ONLINE';
     g('clk').textContent=d.clock.text+(d.clock.ntp?' (NTP)':'');
-    g('pwr').textContent=d.power.hasMonitor?(d.power.percent+'% ('+d.power.voltage.toFixed(2)+'V)'):d.power.label;
+    const pEl=g('pwr');
+    if(d.power.hasMonitor){
+      let tag=d.power.chargeState==='CHARGING'?'⚡ Đang sạc':(d.power.chargeState==='FULL'?'✓ Đầy (USB)':'Pin');
+      pEl.textContent=tag+' · '+d.power.percent+'% ('+d.power.voltage.toFixed(2)+'V)';
+      pEl.className='val '+(d.power.charging?'chg':(d.power.chargeState==='FULL'?'full':''));
+    }else{
+      pEl.textContent=d.power.label;
+      pEl.className='val';
+    }
     g('wifi').textContent=d.wifi.ssid+' · '+d.wifi.ip+' ('+d.wifi.rssi+'dBm)';
     g('sys').textContent=Math.round(d.sys.freeHeap/1024)+'KB · '+d.sys.uptime+'s';
     g('temp').textContent=d.sensors.bmpReady?(d.sensors.temp.toFixed(2)+' °C'):'ERR';
@@ -168,6 +236,7 @@ async function refresh(){
     g('gyr').textContent=d.sensors.qmiReady?(d.sensors.gx.toFixed(1)+', '+d.sensors.gy.toFixed(1)+', '+d.sensors.gz.toFixed(1)):'ERR';
     if(document.activeElement!==g('bl')) g('bl').value=d.display.brightness;
     g('blVal').textContent=d.display.brightness;
+    if(document.activeElement!==g('rot')) g('rot').value=String(d.display.rotation);
     if(document.activeElement!==g('scrTo')) g('scrTo').value=String(d.display.timeout);
     if(document.activeElement!==g('wall')) g('wall').value=String(d.display.wallpaper);
     if(document.activeElement!==g('clk24')) g('clk24').value=d.clock.mode24h?'1':'0';
@@ -231,6 +300,9 @@ void WebManager::registerRoutes() {
     server_.on("/api/wifi", HTTP_POST, [this]() { handleWifi(); });
     server_.on("/api/ha", HTTP_POST, [this]() { handleHa(); });
     server_.on("/api/system", HTTP_POST, [this]() { handleSystem(); });
+    server_.on("/api/ota", HTTP_POST,
+               [this]() { handleOtaDone(); },
+               [this]() { handleOtaUpload(); });
 }
 
 void WebManager::update() {
@@ -238,7 +310,7 @@ void WebManager::update() {
         if (!running_) {
             server_.begin();
             running_ = true;
-            Serial.printf("[WEB] Dashboard running at http://%s/\n", wifi_.ipString().c_str());
+            Serial.printf("[WEB] Dashboard + OTA running at http://%s/\n", wifi_.ipString().c_str());
         }
         server_.handleClient();
     } else if (running_) {
@@ -273,10 +345,13 @@ void WebManager::handleStatus() {
     doc["clock"]["ntp"]     = wifi_.isNtpSynced();
     doc["clock"]["mode24h"] = cfg.clock24h;
 
-    doc["power"]["hasMonitor"] = ps.hasBatteryMonitor;
-    doc["power"]["voltage"]    = isnan(ps.batteryVoltage) ? 0.0f : ps.batteryVoltage;
-    doc["power"]["percent"]    = ps.batteryPercent;
-    doc["power"]["label"]      = pwrShort;
+    doc["power"]["hasMonitor"]   = ps.hasBatteryMonitor;
+    doc["power"]["usbConnected"] = ps.usbConnected;
+    doc["power"]["charging"]     = ps.charging;
+    doc["power"]["chargeState"]  = ps.chargeState;
+    doc["power"]["voltage"]      = isnan(ps.batteryVoltage) ? 0.0f : ps.batteryVoltage;
+    doc["power"]["percent"]      = ps.batteryPercent;
+    doc["power"]["label"]        = pwrShort;
 
     doc["wifi"]["state"] = wifi_.stateShort();
     doc["wifi"]["ssid"]  = cfg.wifiSsid;
@@ -284,6 +359,7 @@ void WebManager::handleStatus() {
     doc["wifi"]["rssi"]  = wifi_.rssi();
 
     doc["display"]["brightness"] = cfg.brightness;
+    doc["display"]["rotation"]   = cfg.screenRotation;
     doc["display"]["timeout"]    = cfg.screenTimeoutSec;
     doc["display"]["wallpaper"]  = cfg.wallpaperId;
     doc["display"]["sleeping"]   = display_.isAsleep();
@@ -312,7 +388,7 @@ void WebManager::handleStatus() {
     doc["ha"]["state"]    = ha_.stateShort();
     doc["ha"]["ws"]       = ha_.isWsConnected();
     doc["ha"]["url"]      = cfg.haUrl;
-    doc["ha"]["tokenSet"] = (cfg.haToken[0] != '\0'); // NEVER expose token!
+    doc["ha"]["tokenSet"] = (cfg.haToken[0] != '\0');
     JsonArray arr = doc["ha"]["entities"].to<JsonArray>();
     int cnt = ha_.entityCount();
     for (int i = 0; i < cnt; ++i) {
@@ -345,6 +421,13 @@ void WebManager::handleDisplay() {
         if (v > 100) v = 100;
         cfg.brightness = static_cast<uint8_t>(v);
         display_.setBrightness(cfg.brightness);
+        saveNeeded = true;
+    }
+    if (doc["rotation"].is<int>()) {
+        int r = doc["rotation"].as<int>();
+        cfg.screenRotation = (r == 3) ? 3 : 1;
+        display_.setRotation(cfg.screenRotation);
+        ui_.notifyActivity();
         saveNeeded = true;
     }
     if (doc["timeout"].is<int>()) {
@@ -502,4 +585,52 @@ void WebManager::handleSystem() {
         return;
     }
     server_.send(400, "application/json", "{\"ok\":false}");
+}
+
+void WebManager::handleOtaUpload() {
+    HTTPUpload& upload = server_.upload();
+    if (upload.status == UPLOAD_FILE_START) {
+        otaError_ = false;
+        otaErrMsg_ = "";
+        ui_.notifyActivity();
+        Serial.printf("[OTA] Start upload: %s\n", upload.filename.c_str());
+        if (!Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH)) {
+            otaError_ = true;
+            otaErrMsg_ = Update.errorString();
+            Serial.printf("[OTA] Update.begin failed: %s\n", otaErrMsg_.c_str());
+        }
+    } else if (upload.status == UPLOAD_FILE_WRITE) {
+        if (!otaError_) {
+            if (Update.write(upload.buf, upload.currentSize) != upload.currentSize) {
+                otaError_ = true;
+                otaErrMsg_ = Update.errorString();
+                Serial.printf("[OTA] Update.write failed: %s\n", otaErrMsg_.c_str());
+            }
+        }
+    } else if (upload.status == UPLOAD_FILE_END) {
+        if (!otaError_) {
+            if (Update.end(true)) {
+                Serial.printf("[OTA] Success! Total=%u bytes. Rebooting...\n", upload.totalSize);
+            } else {
+                otaError_ = true;
+                otaErrMsg_ = Update.errorString();
+                Serial.printf("[OTA] Update.end failed: %s\n", otaErrMsg_.c_str());
+            }
+        }
+    } else if (upload.status == UPLOAD_FILE_ABORTED) {
+        Update.abort();
+        otaError_ = true;
+        otaErrMsg_ = "Aborted";
+        Serial.println("[OTA] Upload aborted.");
+    }
+}
+
+void WebManager::handleOtaDone() {
+    if (otaError_ || Update.hasError()) {
+        server_.send(500, "text/plain", otaErrMsg_.length() ? otaErrMsg_ : String(Update.errorString()));
+        return;
+    }
+    server_.send(200, "application/json", "{\"ok\":true,\"reboot\":true}");
+    delay(400);
+    ESP.restart();
 }

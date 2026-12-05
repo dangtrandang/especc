@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <ArduinoOTA.h>
 #include "board_pins.h"
 #include "drivers/DisplayDriver.h"
 #include "drivers/InputManager.h"
@@ -30,6 +31,7 @@ UIManager ui(display, sensors, haptic, power, settings, clockMgr, calendarMgr, w
 WebManager webMgr(display, sensors, haptic, power, settings, clockMgr, wifiMgr, bleMgr, haMgr, ui);
 
 static String cliLine;
+static bool otaStarted = false;
 
 static void printCliHelp() {
     Serial.println("--- Serial CLI Commands (Stage 4) ---");
@@ -241,9 +243,19 @@ void setup() {
 void loop() {
     haptic.update();
     sensors.update();
+    power.update();
     wifiMgr.update();
     bleMgr.update();
     webMgr.update();
+    if (wifiMgr.isConnected()) {
+        if (!otaStarted) {
+            ArduinoOTA.setHostname("TS-ESP32-S3");
+            ArduinoOTA.begin();
+            otaStarted = true;
+            Serial.println("[OTA] ArduinoOTA ready (hostname: TS-ESP32-S3)");
+        }
+        ArduinoOTA.handle();
+    }
     pollSerialCli();
 
     if (bleMgr.consumeAckEvent()) {

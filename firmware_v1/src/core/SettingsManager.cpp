@@ -19,6 +19,7 @@ bool SettingsManager::begin() {
 
     settings_.brightness       = prefs.getUChar("bright", 80);
     settings_.screenTimeoutSec = prefs.getUShort("scr_to", 30);
+    settings_.screenRotation   = prefs.getUChar("rot", 1);
     settings_.wallpaperId      = prefs.getUChar("wall", 0);
     settings_.hapticEnabled    = prefs.getBool("hap_en", true);
     settings_.hapticIntensity  = prefs.getUChar("hap_int", 80);
@@ -46,6 +47,7 @@ bool SettingsManager::begin() {
 
     if (settings_.brightness < 10) settings_.brightness = 10;
     if (settings_.brightness > 100) settings_.brightness = 100;
+    if (settings_.screenRotation != 1 && settings_.screenRotation != 3) settings_.screenRotation = 1;
     if (settings_.wallpaperId >= WALLPAPER_COUNT) settings_.wallpaperId = 0;
     if (settings_.hapticIntensity < 20) settings_.hapticIntensity = 20;
     if (settings_.hapticIntensity > 100) settings_.hapticIntensity = 100;
@@ -68,6 +70,7 @@ bool SettingsManager::save() {
 
     prefs.putUChar("bright",   settings_.brightness);
     prefs.putUShort("scr_to",  settings_.screenTimeoutSec);
+    prefs.putUChar("rot",      settings_.screenRotation);
     prefs.putUChar("wall",     settings_.wallpaperId);
     prefs.putBool("hap_en",    settings_.hapticEnabled);
     prefs.putUChar("hap_int",  settings_.hapticIntensity);

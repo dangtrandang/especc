@@ -2,9 +2,14 @@
 #include "board_pins.h"
 #include <Wire.h>
 #include <stdio.h>
+#include <soc/usb_serial_jtag_reg.h>
 
 namespace {
     constexpr uint8_t MAX17048_ADDR = 0x36;
+
+    uint32_t readUsbSofFrame() {
+        return REG_GET_FIELD(USB_SERIAL_JTAG_FRAM_NUM_REG, USB_SERIAL_JTAG_SOF_FRAME_INDEX);
+    }
 }
 
 bool PowerManager::begin() {
@@ -14,7 +19,21 @@ bool PowerManager::begin() {
     if (!hasMax17048_) {
         setBatteryAdcPin(BoardPins::PIN_BAT_ADC, BoardPins::BAT_DIVIDER_RATIO);
     }
+    lastSofNum_ = readUsbSofFrame();
+    lastSofCheckMs_ = millis();
+    usbConnected_ = (lastSofNum_ != 0);
     return true;
+}
+
+void PowerManager::update() {
+    uint32_t now = millis();
+    if ((now - lastSofCheckMs_) < 500) return;
+    lastSofCheckMs_ = now;
+
+    uint32_t curSof = readUsbSofFrame();
+    // USB host sends SOF every 1ms; if frame index advanced, USB-C is actively connected
+    usbConnected_ = (curSof != lastSofNum_);
+    lastSofNum_ = curSof;
 }
 
 bool PowerManager::probeI2cFuelGauge() {
@@ -24,7 +43,7 @@ bool PowerManager::probeI2cFuelGauge() {
 
 bool PowerManager::readMax17048(float& outV, int8_t& outPct) const {
     Wire.beginTransmission(MAX17048_ADDR);
-    Wire.write(0x02); // VCELL
+    Wire.write(0x02);
     if (Wire.endTransmission(false) != 0) return false;
     if (Wire.requestFrom(static_cast<int>(MAX17048_ADDR), 4, 1) != 4) return false;
     uint16_t vRaw = (static_cast<uint16_t>(Wire.read()) << 8) | Wire.read();
@@ -38,7 +57,6 @@ bool PowerManager::readMax17048(float& outV, int8_t& outPct) const {
 }
 
 int8_t PowerManager::voltageToPercent(float v) {
-    // LiPo 1S discharge curve approximation (3.30V = 0%, 4.20V = 100%)
     if (v <= 3.30f) return 0;
     if (v >= 4.20f) return 100;
     float pct = (v - 3.30f) / (4.20f - 3.30f) * 100.0f;
@@ -46,7 +64,6 @@ int8_t PowerManager::voltageToPercent(float v) {
 }
 
 void PowerManager::setBatteryAdcPin(int gpioPin, float dividerRatio) {
-    // Only allow safe ADC1 pins on ESP32-S3 (GPIO 1..10, excluding 3=strapping, 7=TFT_CS)
     if (gpioPin >= 1 && gpioPin <= 10 && gpioPin != 3 && gpioPin != 7 && dividerRatio > 0.5f) {
         batAdcPin_ = gpioPin;
         dividerRatio_ = dividerRatio;
@@ -61,9 +78,10 @@ void PowerManager::setBatteryAdcPin(int gpioPin, float dividerRatio) {
 void PowerManager::scanBatteryHardware() {
     hasMax17048_ = probeI2cFuelGauge();
     Serial.println("[POWER] Scanning battery monitor hardware...");
-    Serial.printf("  I2C MAX17048 (0x36): %s\n", hasMax17048_ ? "DETECTED" : "NOT FOUND");
+    Serial.printf("  I2C MAX17048 (0x36): %s | USB-C SOF active: %s\n",
+                  hasMax17048_ ? "DETECTED" : "NOT FOUND",
+                  usbConnected_ ? "YES" : "NO");
 
-    // Read-only ADC1 probe on free GPIOs (skip GPIO3=strapping, GPIO7=TFT_CS)
     static const int ADC1_PINS[] = {1, 2, 4, 5, 6, 8, 9, 10};
     for (int p : ADC1_PINS) {
         pinMode(p, INPUT);
@@ -74,7 +92,6 @@ void PowerManager::scanBatteryHardware() {
             delay(1);
         }
         uint32_t mv = sum / 8;
-        // Also check pull-down response to distinguish floating pin from real resistor divider
         pinMode(p, INPUT_PULLDOWN);
         delay(2);
         uint32_t mvPd = analogReadMilliVolts(p);
@@ -87,9 +104,12 @@ void PowerManager::scanBatteryHardware() {
 PowerStatus PowerManager::readStatus() const {
     PowerStatus st;
     st.hasBatteryMonitor = false;
+    st.usbConnected = usbConnected_;
+    st.charging = false;
     st.batteryVoltage = NAN;
     st.batteryPercent = -1;
-    st.sourceLabel = "PWR";
+    st.sourceLabel = usbConnected_ ? "USB" : "BAT";
+    st.chargeState = usbConnected_ ? "USB" : "BATTERY";
     st.adcPin = batAdcPin_;
 
     if (hasMax17048_) {
@@ -99,27 +119,36 @@ PowerStatus PowerManager::readStatus() const {
             st.hasBatteryMonitor = true;
             st.batteryVoltage = v;
             st.batteryPercent = pct;
-            st.sourceLabel = "BAT";
-            return st;
         }
-    }
-
-    if (batAdcPin_ >= 0) {
+    } else if (batAdcPin_ >= 0) {
         uint32_t sum = 0;
-        for (int k = 0; k < 8; ++k) sum += analogReadMilliVolts(batAdcPin_);
-        float v = (static_cast<float>(sum) / 8000.0f) * dividerRatio_;
+        for (int k = 0; k < 16; ++k) sum += analogReadMilliVolts(batAdcPin_);
+        float v = (static_cast<float>(sum) / 16000.0f) * dividerRatio_;
         if (v >= 2.5f && v <= 4.5f) {
             st.hasBatteryMonitor = true;
             st.batteryVoltage = v;
             st.batteryPercent = voltageToPercent(v);
-            st.sourceLabel = "BAT";
-            return st;
         }
     }
 
-    // No verified battery sense hardware -> never fake percentage
-    st.sourceLabel = "USB";
-    st.batteryPercent = -1;
+    if (st.hasBatteryMonitor) {
+        if (usbConnected_) {
+            if (st.batteryVoltage >= 4.19f) {
+                st.charging = false;
+                st.sourceLabel = "FULL";
+                st.chargeState = "FULL";
+            } else {
+                st.charging = true;
+                st.sourceLabel = "CHG";
+                st.chargeState = "CHARGING";
+            }
+        } else {
+            st.charging = false;
+            st.sourceLabel = "BAT";
+            st.chargeState = "BATTERY";
+        }
+    }
+
     return st;
 }
 

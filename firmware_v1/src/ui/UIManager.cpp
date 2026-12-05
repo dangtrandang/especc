@@ -55,6 +55,7 @@ void UIManager::notifyActivity() {
 void UIManager::applySettingsLive() {
     const AppSettings& cfg = settings_.get();
     display_.setBrightness(cfg.brightness);
+    display_.setRotation(cfg.screenRotation);
     haptic_.configure(cfg.hapticEnabled, cfg.hapticIntensity, cfg.hapticDurationMs);
 }
 
@@ -368,6 +369,11 @@ void UIManager::handleSettingsInput(InputEvent ev) {
                 haptic_.click();
                 break;
             }
+            case 10:
+                cfg.screenRotation = (cfg.screenRotation == 3) ? 1 : 3;
+                display_.setRotation(cfg.screenRotation);
+                haptic_.click();
+                break;
             default:
                 break;
         }
@@ -544,10 +550,14 @@ void UIManager::drawStatusBar(TFT_eSprite& s) {
     s.setTextColor(bCol, COL_BAR_BG);
     s.drawString(bBuf, 82, 2, 2);
 
+    PowerStatus ps = power_.readStatus();
     char pwrBuf[20];
     power_.formatShort(pwrBuf, sizeof(pwrBuf));
+    uint16_t pCol = COL_GREEN_SOFT;
+    if (ps.charging) pCol = TFT_YELLOW;
+    else if (ps.hasBatteryMonitor && ps.batteryPercent >= 0 && ps.batteryPercent <= 25) pCol = COL_SUNDAY;
     s.setTextDatum(TR_DATUM);
-    s.setTextColor(COL_GREEN_SOFT, COL_BAR_BG);
+    s.setTextColor(pCol, COL_BAR_BG);
     s.drawString(pwrBuf, DisplayDriver::WIDTH - 5, 2, 2);
 }
 
@@ -921,7 +931,8 @@ void UIManager::drawSettings(TFT_eSprite& s) {
         "Clock Mode",
         "WiFi",
         "BLE",
-        "Screen Off"
+        "Screen Off",
+        "Rotate"
     };
 
     char valBuf[20];
@@ -942,6 +953,9 @@ void UIManager::drawSettings(TFT_eSprite& s) {
             case 9:
                 if (cfg.screenTimeoutSec == 0) snprintf(valBuf, sizeof(valBuf), "OFF");
                 else snprintf(valBuf, sizeof(valBuf), "%us", cfg.screenTimeoutSec);
+                break;
+            case 10:
+                snprintf(valBuf, sizeof(valBuf), "%s", cfg.screenRotation == 3 ? "180 deg" : "0 deg");
                 break;
         }
 

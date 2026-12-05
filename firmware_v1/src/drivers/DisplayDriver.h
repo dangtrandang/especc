@@ -13,6 +13,10 @@ public:
     void setBrightness(uint8_t percent);
     uint8_t getBrightness() const { return brightnessPercent_; }
 
+    // Landscape rotation: 1 (normal 0 deg) or 3 (flipped 180 deg)
+    void setRotation(uint8_t rotation);
+    uint8_t getRotation() const { return rotation_; }
+
     // Power-saving screen sleep/wake (turns off BL PWM + ST7789 SLPIN/SLPOUT)
     void sleep();
     void wake();
@@ -30,4 +34,5 @@ private:
     bool canvasCreated_ = false;
     bool asleep_ = false;
     uint8_t brightnessPercent_ = 80;
+    uint8_t rotation_ = 1;
 };

@@ -11,7 +11,8 @@ bool DisplayDriver::begin(uint8_t initialBrightnessPercent) {
     ledcWrite(BoardPins::PWM_CH_BACKLIGHT, 0);
 
     tft_.init();
-    tft_.setRotation(1);
+    rotation_ = 1;
+    tft_.setRotation(rotation_);
     tft_.fillScreen(TFT_BLACK);
 
     canvas_.setColorDepth(16);
@@ -32,6 +33,17 @@ void DisplayDriver::setBrightness(uint8_t percent) {
         uint32_t duty = (static_cast<uint32_t>(percent) * 255U) / 100U;
         ledcWrite(BoardPins::PWM_CH_BACKLIGHT, duty);
     }
+}
+
+void DisplayDriver::setRotation(uint8_t rotation) {
+    uint8_t r = (rotation == 3) ? 3 : 1;
+    if (r == rotation_) return;
+    rotation_ = r;
+    tft_.setRotation(rotation_);
+    if (canvasCreated_ && !asleep_) {
+        canvas_.pushSprite(0, 0);
+    }
+    Serial.printf("[DISPLAY] Rotation set to %u (%s)\n", rotation_, rotation_ == 3 ? "180 deg" : "0 deg");
 }
 
 void DisplayDriver::sleep() {

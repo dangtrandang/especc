@@ -40,6 +40,11 @@ private:
     void handleWifi();
     void handleHa();
     void handleSystem();
+    void handleOtaDone();
+    void handleOtaUpload();
+
+    bool otaError_ = false;
+    String otaErrMsg_;
 
     WebServer server_{80};
     bool running_ = false;
