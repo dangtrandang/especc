@@ -80,11 +80,8 @@ public:
     const char* errorShort() const;
     static const char* domainName(HaDomain d);
 
-    // Internal task/WS hooks
+    // Internal task hook
     void taskLoop();
-    void handleWsText(uint8_t* payload, size_t length);
-    void handleWsConnected();
-    void handleWsDisconnected();
 
 private:
     struct ParsedUrl {
@@ -105,8 +102,6 @@ private:
     bool doRestAuthCheck(const ParsedUrl& u);
     bool doRestFetchEntities(const ParsedUrl& u);
     bool doRestToggleEntity(const ParsedUrl& u, int index);
-    void startWebSocket(const ParsedUrl& u);
-    void stopWebSocket();
 
     SettingsManager& settings_;
     WiFiManager&     wifi_;
@@ -128,11 +123,8 @@ private:
 
     HaState  state_       = HaState::IDLE;
     HaError  lastError_   = HaError::NONE;
-    char     lastDetail_[96] = "Not connected yet";
-    bool     wsStarted_   = false;
-    bool     wsAuthed_    = false;
+    char     lastDetail_[96] = "Sẵn sàng (REST)";
     bool     prevWifiOk_  = false;
-    uint32_t lastWsRetryMs_ = 0;
 
     // Pending async commands from UI/CLI/Web
     volatile bool reqTest_      = false;

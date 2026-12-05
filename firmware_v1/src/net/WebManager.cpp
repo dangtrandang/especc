@@ -684,13 +684,14 @@ function renderEntities(list,targetId,allowManage){
     return;
   }
   el.innerHTML=list.map((e,i)=>{
-    const isTrig=e.id.startsWith('scene.')||e.id.startsWith('script.')||e.id.startsWith('button.');
-    const on=!isTrig&&(e.state==='on'||e.state==='open');
-    const lbl=isTrig?'CHẠY':(e.state==='open'?'MỞ':(e.state==='closed'?'ĐÓNG':(on?'BẬT':'TẮT')));
+    const isTrig=e.id.startsWith('scene.')||e.id.startsWith('script.');
+    const isBtn=e.id.startsWith('button.');
+    const on=!isTrig&&!isBtn&&(e.state==='on'||e.state==='open');
+    const lbl=isTrig?'CHẠY':(isBtn?'BẤM':(e.state==='open'?'MỞ':(e.state==='closed'?'ĐÓNG':(on?'BẬT':'TẮT'))));
     const grip=allowManage?`<span class="grip" title="Kéo để sắp xếp">⠿</span><span class="ord">${i+1}</span>`:'';
     const dragAttr=allowManage?`draggable="true" ondragstart="onDragStart(event,${i})" ondragover="onDragOver(event)" ondragleave="onDragLeave(event)" ondrop="onDrop(event,${i})" ondragend="onDragEnd(event)"`:'';
     const mv=allowManage?`<button class="ico-btn" title="Lên trên" ${i===0?'disabled':''} onclick="reorderActive(${i},${i-1})">↑</button><button class="ico-btn" title="Xuống dưới" ${i===list.length-1?'disabled':''} onclick="reorderActive(${i},${i+1})">↓</button><button class="ico-btn" title="Bỏ kích hoạt" onclick="unpickOne('${esc(e.id)}')">✕</button>`:'';
-    return `<div class="ent ${on?'on':''} ${allowManage?'draggable':''}" ${dragAttr}>${grip}<div class="ent-i"><div class="ent-n">${esc(e.name)}</div><div class="ent-id">${esc(e.id)}</div></div><div class="ent-act"><button class="tog ${on?'on':''}" onclick="post('/api/ha',{toggle:${i}},'Đã kích hoạt ${esc(e.name)}')">${lbl}</button>${mv}</div></div>`;
+    return `<div class="ent ${on?'on':''} ${allowManage?'draggable':''}" ${dragAttr}>${grip}<div class="ent-i"><div class="ent-n">${esc(e.name)}</div><div class="ent-id">${esc(e.id)}</div></div><div class="ent-act"><button class="tog ${(on||isTrig||isBtn)?'on':''}" onclick="post('/api/ha',{toggle:${i}},'Đã gửi lệnh: ${esc(e.name)}')">${lbl}</button>${mv}</div></div>`;
   }).join('');
 }
 
@@ -720,9 +721,9 @@ async function refresh(){
     g('ovWifiSig').textContent=ws.bars;g('ovWifiSig').className='sig '+ws.cls;
     g('ovWifiSub').textContent=d.wifi.ip+' · '+d.wifi.rssi+' dBm · CH '+d.wifi.channel;
 
-    const haOk=(d.ha.ws||d.ha.state==='OK'||d.ha.state==='WS OK');
-    setPill('ovHaPill',d.ha.ws?'WS OK':d.ha.state,haOk?'ok':(d.ha.state==='LOAD...'?'warn':'err'));
-    g('ovHaCnt').textContent=(d.ha.activeCount||0)+' / '+(d.ha.catalogCount||0)+' thiết bị';
+    const haOk=(d.ha.state==='REST OK'||d.ha.state==='OK'||d.ha.state==='WS OK');
+    setPill('ovHaPill',haOk?'REST OK':d.ha.state,haOk?'ok':(d.ha.state==='LOAD...'?'warn':'err'));
+    g('ovHaCnt').textContent=(d.ha.activeCount||0)+' thiết bị';
     g('ovHaSub').textContent=d.ha.detail||'--';
 
     if(d.power.hasMonitor){
@@ -746,7 +747,7 @@ async function refresh(){
     g('ovPress').textContent=d.sensors.bmpReady?d.sensors.press.toFixed(0):'--';
 
     // Home Assistant tab
-    setPill('haPill',(d.ha.ws?'WS OK':d.ha.state)+' · Token:'+(d.ha.tokenSet?'Đã lưu':'Chưa có'),haOk?'ok':(d.ha.state==='LOAD...'?'warn':'err'));
+    setPill('haPill',(haOk?'REST OK':d.ha.state)+' · Token:'+(d.ha.tokenSet?'Đã lưu':'Chưa có'),haOk?'ok':(d.ha.state==='LOAD...'?'warn':'err'));
     g('haDetail').textContent=d.ha.detail||'--';
     g('haActCnt').textContent=d.ha.activeCount||0;
     g('haCatCnt').textContent=d.ha.catalogCount||0;
@@ -798,7 +799,7 @@ async function refresh(){
     g('wCurIp').textContent='IP: '+d.wifi.ip;
     g('wCurSig').textContent=ws.bars+' '+ws.txt;g('wCurSig').className='sig '+ws.cls;
     setPill('setHaTok',d.ha.tokenSet?'Token đã lưu':'Chưa có Token',d.ha.tokenSet?'ok':'warn');
-    g('setHaDetail').textContent='Trạng thái: '+(d.ha.ws?'WS OK':d.ha.state)+' · '+(d.ha.detail||'--');
+    g('setHaDetail').textContent='Trạng thái: '+(haOk?'REST OK':d.ha.state)+' · '+(d.ha.detail||'--');
     if(document.activeElement!==g('haUrl')&&!g('haUrl').value&&d.ha.url) g('haUrl').value=d.ha.url;
     if(document.activeElement!==g('wSsid')&&!g('wSsid').value&&d.wifi.savedSsid) g('wSsid').value=d.wifi.savedSsid;
   }catch(e){

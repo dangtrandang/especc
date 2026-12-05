@@ -3,7 +3,6 @@
 #include <WiFiClient.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
-#include <WebSocketsClient.h>
 #include <ArduinoJson.h>
 #include <Preferences.h>
 #include <stdarg.h>
@@ -12,16 +11,16 @@
 
 namespace {
     constexpr const char* CACHE_NS    = "ha_cache";
-    constexpr const char* CACHE_KEY   = "entities_v2";
-    constexpr const char* SEL_KEY     = "sel_v1";
-    constexpr uint32_t    CACHE_MAGIC = 0x48414332; // 'HAC2'
+    constexpr const char* CACHE_KEY   = "ent_v3";
+    constexpr const char* SEL_STR_KEY = "sel_str";
+    constexpr const char* SEL_OLD_KEY = "sel_v1";
+    constexpr uint32_t    CACHE_MAGIC = 0x48414333; // 'HAC3'
     constexpr uint32_t    SEL_MAGIC   = 0x48415331; // 'HAS1'
 
-    struct CacheBlob {
+    struct CacheHeader {
         uint32_t magic;
         uint16_t count;
         uint16_t reserved;
-        HaEntity items[HAManager::MAX_ENTITIES];
     };
 
     struct SelBlob {
@@ -91,7 +90,7 @@ namespace {
                 }
                 if (c == '\r') continue;
                 if (c == '\n') {
-                    if (pos == 0) continue; // skip blank CRLF between chunks
+                    if (pos == 0) continue;
                     break;
                 }
                 if (pos + 1 < sizeof(line)) {
@@ -99,7 +98,6 @@ namespace {
                 }
             }
             line[pos] = '\0';
-            // Strip optional chunk extensions (;...)
             char* semi = strchr(line, ';');
             if (semi) *semi = '\0';
             char* endPtr = nullptr;
@@ -139,31 +137,11 @@ namespace {
         int         peeked_   = -1;
     };
 
-    WebSocketsClient gWs;
-    HAManager*       gHaMgr = nullptr;
-
-    void wsEventHandler(WStype_t type, uint8_t* payload, size_t length) {
-        if (!gHaMgr) return;
-        switch (type) {
-            case WStype_CONNECTED:
-                gHaMgr->handleWsConnected();
-                break;
-            case WStype_DISCONNECTED:
-                gHaMgr->handleWsDisconnected();
-                break;
-            case WStype_TEXT:
-                gHaMgr->handleWsText(payload, length);
-                break;
-            default:
-                break;
-        }
-    }
-
     void haTaskEntry(void* arg) {
         HAManager* mgr = static_cast<HAManager*>(arg);
         for (;;) {
             mgr->taskLoop();
-            vTaskDelay(pdMS_TO_TICKS(20));
+            vTaskDelay(pdMS_TO_TICKS(15));
         }
     }
 
@@ -179,20 +157,12 @@ namespace {
         if (strncmp(entityId, "button.", 7) == 0)         { outDomain = HaDomain::BUTTON;        return true; }
         return false;
     }
-
-    bool isEntityActiveState(const HaEntity& e) {
-        if (e.domain == HaDomain::COVER) {
-            return (strcmp(e.state, "open") == 0 || strcmp(e.state, "opening") == 0);
-        }
-        return (strcmp(e.state, "on") == 0);
-    }
 }
 
 HAManager::HAManager(SettingsManager& settings, WiFiManager& wifi)
     : settings_(settings), wifi_(wifi) {}
 
 void HAManager::begin() {
-    gHaMgr = this;
     mutex_ = xSemaphoreCreateMutex();
     catalog_ = static_cast<HaEntity*>(calloc(MAX_CATALOG, sizeof(HaEntity)));
     loadSelectedFromNvs();
@@ -270,17 +240,42 @@ HAManager::ParsedUrl HAManager::parseUrl(const char* url) const {
 void HAManager::loadSelectedFromNvs() {
     Preferences prefs;
     if (!prefs.begin(CACHE_NS, true)) return;
-    size_t len = prefs.getBytesLength(SEL_KEY);
+
+    if (prefs.isKey(SEL_STR_KEY)) {
+        String s = prefs.getString(SEL_STR_KEY, "");
+        xSemaphoreTake(mutex_, portMAX_DELAY);
+        selectedCount_ = 0;
+        memset(selectedIds_, 0, sizeof(selectedIds_));
+        int start = 0;
+        int len = s.length();
+        while (start < len && selectedCount_ < MAX_ENTITIES) {
+            int nl = s.indexOf('\n', start);
+            String line = (nl < 0) ? s.substring(start) : s.substring(start, nl);
+            line.trim();
+            if (line.length() > 0) {
+                strncpy(selectedIds_[selectedCount_], line.c_str(), sizeof(selectedIds_[0]) - 1);
+                selectedCount_++;
+            }
+            if (nl < 0) break;
+            start = nl + 1;
+        }
+        xSemaphoreGive(mutex_);
+        Serial.printf("[HA] Loaded %d selected entity IDs from NVS (compact).\n", selectedCount_);
+        prefs.end();
+        return;
+    }
+
+    size_t len = prefs.getBytesLength(SEL_OLD_KEY);
     if (len == sizeof(SelBlob)) {
         SelBlob* blob = static_cast<SelBlob*>(malloc(sizeof(SelBlob)));
         if (blob) {
-            if (prefs.getBytes(SEL_KEY, blob, sizeof(SelBlob)) == sizeof(SelBlob) &&
+            if (prefs.getBytes(SEL_OLD_KEY, blob, sizeof(SelBlob)) == sizeof(SelBlob) &&
                 blob->magic == SEL_MAGIC && blob->count <= MAX_ENTITIES) {
                 xSemaphoreTake(mutex_, portMAX_DELAY);
                 selectedCount_ = blob->count;
                 memcpy(selectedIds_, blob->ids, sizeof(selectedIds_));
                 xSemaphoreGive(mutex_);
-                Serial.printf("[HA] Loaded %d selected entity IDs from NVS.\n", selectedCount_);
+                Serial.printf("[HA] Migrated %d selected entity IDs from legacy NVS.\n", selectedCount_);
             }
             free(blob);
         }
@@ -289,80 +284,112 @@ void HAManager::loadSelectedFromNvs() {
 }
 
 void HAManager::saveSelectedToNvs() {
-    SelBlob* blob = static_cast<SelBlob*>(malloc(sizeof(SelBlob)));
-    if (!blob) return;
-
-    memset(blob, 0, sizeof(SelBlob));
-    blob->magic = SEL_MAGIC;
+    String joined;
     xSemaphoreTake(mutex_, portMAX_DELAY);
-    blob->count = static_cast<uint16_t>(selectedCount_);
-    memcpy(blob->ids, selectedIds_, sizeof(selectedIds_));
+    for (int i = 0; i < selectedCount_; ++i) {
+        if (selectedIds_[i][0] == '\0') continue;
+        if (joined.length() > 0) joined += '\n';
+        joined += selectedIds_[i];
+    }
+    int cnt = selectedCount_;
     xSemaphoreGive(mutex_);
 
     Preferences prefs;
     if (prefs.begin(CACHE_NS, false)) {
-        size_t written = prefs.putBytes(SEL_KEY, blob, sizeof(SelBlob));
+        prefs.remove("entities_v1");
+        prefs.remove("entities_v2");
+        prefs.remove(SEL_OLD_KEY);
+        size_t written = prefs.putString(SEL_STR_KEY, joined);
         prefs.end();
-        Serial.printf("[HA] Saved %u selected entity IDs to NVS (%u bytes).\n",
-                      blob->count, static_cast<unsigned>(written));
+        Serial.printf("[HA] Saved %d selected entity IDs to NVS (%u bytes).\n",
+                      cnt, static_cast<unsigned>(written));
     }
-    free(blob);
 }
 
 void HAManager::loadCacheFromNvs() {
     Preferences prefs;
     if (!prefs.begin(CACHE_NS, true)) return;
     size_t len = prefs.getBytesLength(CACHE_KEY);
-    if (len == sizeof(CacheBlob)) {
-        CacheBlob* blob = static_cast<CacheBlob*>(malloc(sizeof(CacheBlob)));
-        if (blob) {
-            if (prefs.getBytes(CACHE_KEY, blob, sizeof(CacheBlob)) == sizeof(CacheBlob) &&
-                blob->magic == CACHE_MAGIC && blob->count <= MAX_ENTITIES) {
-                xSemaphoreTake(mutex_, portMAX_DELAY);
-                entityCount_ = blob->count;
-                memcpy(entities_, blob->items, sizeof(HaEntity) * entityCount_);
-                xSemaphoreGive(mutex_);
-                Serial.printf("[HA] Loaded %d cached active entities from NVS.\n", entityCount_);
+    if (len >= sizeof(CacheHeader)) {
+        uint8_t* buf = static_cast<uint8_t*>(malloc(len));
+        if (buf) {
+            if (prefs.getBytes(CACHE_KEY, buf, len) == len) {
+                CacheHeader hdr;
+                memcpy(&hdr, buf, sizeof(CacheHeader));
+                size_t expected = sizeof(CacheHeader) + static_cast<size_t>(hdr.count) * sizeof(HaEntity);
+                if (hdr.magic == CACHE_MAGIC && hdr.count <= MAX_ENTITIES && len == expected) {
+                    xSemaphoreTake(mutex_, portMAX_DELAY);
+                    entityCount_ = hdr.count;
+                    if (entityCount_ > 0) {
+                        memcpy(entities_, buf + sizeof(CacheHeader), entityCount_ * sizeof(HaEntity));
+                    }
+                    xSemaphoreGive(mutex_);
+                    Serial.printf("[HA] Loaded %d cached active entities from NVS.\n", entityCount_);
+                }
             }
-            free(blob);
+            free(buf);
         }
     }
     prefs.end();
 }
 
 void HAManager::saveCacheToNvs() {
-    CacheBlob* blob = static_cast<CacheBlob*>(malloc(sizeof(CacheBlob)));
-    if (!blob) return;
-
-    memset(blob, 0, sizeof(CacheBlob));
-    blob->magic = CACHE_MAGIC;
     xSemaphoreTake(mutex_, portMAX_DELAY);
-    blob->count = static_cast<uint16_t>(entityCount_);
-    memcpy(blob->items, entities_, sizeof(HaEntity) * entityCount_);
+    uint16_t cnt = static_cast<uint16_t>(entityCount_);
+    size_t totalBytes = sizeof(CacheHeader) + static_cast<size_t>(cnt) * sizeof(HaEntity);
+    uint8_t* buf = static_cast<uint8_t*>(malloc(totalBytes));
+    if (buf) {
+        CacheHeader hdr{CACHE_MAGIC, cnt, 0};
+        memcpy(buf, &hdr, sizeof(CacheHeader));
+        if (cnt > 0) {
+            memcpy(buf + sizeof(CacheHeader), entities_, cnt * sizeof(HaEntity));
+        }
+    }
     xSemaphoreGive(mutex_);
+    if (!buf) return;
 
     Preferences prefs;
     if (prefs.begin(CACHE_NS, false)) {
-        size_t written = prefs.putBytes(CACHE_KEY, blob, sizeof(CacheBlob));
+        prefs.remove("entities_v1");
+        prefs.remove("entities_v2");
+        size_t written = prefs.putBytes(CACHE_KEY, buf, totalBytes);
         prefs.end();
-        Serial.printf("[HA] Saved %u active entities to NVS cache (%u bytes).\n",
-                      blob->count, static_cast<unsigned>(written));
+        Serial.printf("[HA] Saved %u active entities to NVS cache (%u/%u bytes).\n",
+                      cnt, static_cast<unsigned>(written), static_cast<unsigned>(totalBytes));
     }
-    free(blob);
+    free(buf);
 }
 
 void HAManager::rebuildActiveListLocked() {
-    entityCount_ = 0;
-    if (!catalog_ || catalogCount_ <= 0) return;
+    // Keep a snapshot of current active entities so reordering works even before catalog is fetched
+    HaEntity prev[MAX_ENTITIES];
+    int prevCnt = entityCount_;
+    if (prevCnt > 0) {
+        memcpy(prev, entities_, prevCnt * sizeof(HaEntity));
+    }
 
-    // Preserve user's selected order
+    entityCount_ = 0;
     for (int s = 0; s < selectedCount_ && entityCount_ < MAX_ENTITIES; ++s) {
         const char* wantId = selectedIds_[s];
         if (wantId[0] == '\0') continue;
-        for (int c = 0; c < catalogCount_; ++c) {
-            if (strcmp(catalog_[c].entityId, wantId) == 0) {
-                entities_[entityCount_++] = catalog_[c];
-                break;
+
+        bool found = false;
+        if (catalog_ && catalogCount_ > 0) {
+            for (int c = 0; c < catalogCount_; ++c) {
+                if (strcmp(catalog_[c].entityId, wantId) == 0) {
+                    entities_[entityCount_++] = catalog_[c];
+                    found = true;
+                    break;
+                }
+            }
+        }
+        if (!found) {
+            for (int p = 0; p < prevCnt; ++p) {
+                if (strcmp(prev[p].entityId, wantId) == 0) {
+                    entities_[entityCount_++] = prev[p];
+                    found = true;
+                    break;
+                }
             }
         }
     }
@@ -389,7 +416,6 @@ void HAManager::setSelectedEntities(const char* const* ids, int count) {
     if (ids && count > 0) {
         for (int i = 0; i < count && selectedCount_ < MAX_ENTITIES; ++i) {
             if (!ids[i] || ids[i][0] == '\0') continue;
-            // Deduplicate
             bool dup = false;
             for (int j = 0; j < selectedCount_; ++j) {
                 if (strcmp(selectedIds_[j], ids[i]) == 0) { dup = true; break; }
@@ -401,9 +427,7 @@ void HAManager::setSelectedEntities(const char* const* ids, int count) {
         }
     }
     rebuildActiveListLocked();
-    if (catalogCount_ > 0) {
-        setDetailLocked("Loaded %d devices (%d active)", catalogCount_, entityCount_);
-    }
+    setDetailLocked("Sẵn sàng (%d thiết bị kích hoạt)", entityCount_);
     xSemaphoreGive(mutex_);
 
     saveSelectedToNvs();
@@ -433,9 +457,7 @@ void HAManager::toggleEntitySelected(const char* entityId, bool enable) {
         memset(selectedIds_[selectedCount_], 0, sizeof(selectedIds_[0]));
     }
     rebuildActiveListLocked();
-    if (catalogCount_ > 0) {
-        setDetailLocked("Loaded %d devices (%d active)", catalogCount_, entityCount_);
-    }
+    setDetailLocked("Sẵn sàng (%d thiết bị kích hoạt)", entityCount_);
     xSemaphoreGive(mutex_);
 
     saveSelectedToNvs();
@@ -448,33 +470,21 @@ bool HAManager::doRestAuthCheck(const ParsedUrl& u) {
     String fullUrl = String(cfg.haUrl) + "/api/";
 
     IPAddress resolvedIp;
-    bool dnsOk = WiFi.hostByName(u.host, resolvedIp);
-    Serial.printf("[HA-DBG] host=%s dnsOk=%d ip=%s freeHeap=%lu maxAlloc=%lu\n",
-                  u.host, dnsOk, dnsOk ? resolvedIp.toString().c_str() : "0.0.0.0",
-                  static_cast<unsigned long>(ESP.getFreeHeap()),
-                  static_cast<unsigned long>(ESP.getMaxAllocHeap()));
-    if (!dnsOk) {
+    if (!WiFi.hostByName(u.host, resolvedIp)) {
         xSemaphoreTake(mutex_, portMAX_DELAY);
         state_ = HaState::ERROR;
         lastError_ = HaError::UNREACHABLE;
-        setDetailLocked("DNS failed for %s", u.host);
+        setDetailLocked("DNS failed: %s", u.host);
         xSemaphoreGive(mutex_);
         dataChanged_ = true;
         return false;
-    }
-
-    bool pausedWs = false;
-    if (wsStarted_ && (u.isHttps || ESP.getFreeHeap() < 90000)) {
-        stopWebSocket();
-        pausedWs = true;
-        vTaskDelay(pdMS_TO_TICKS(150));
     }
 
     HTTPClient http;
     std::unique_ptr<WiFiClient> plainClient;
     std::unique_ptr<WiFiClientSecure> tlsClient;
 
-    http.setTimeout(10000);
+    http.setTimeout(8000);
     http.setReuse(false);
 
     bool begun = false;
@@ -483,8 +493,8 @@ bool HAManager::doRestAuthCheck(const ParsedUrl& u) {
         tlsClient.reset(new WiFiClientSecure());
         tlsClient->setInsecure();
         tlsClient->setAlpnProtocols(kAlpn);
-        tlsClient->setTimeout(12);
-        tlsClient->setHandshakeTimeout(15);
+        tlsClient->setTimeout(10);
+        tlsClient->setHandshakeTimeout(12);
         begun = http.begin(*tlsClient, fullUrl);
     } else {
         plainClient.reset(new WiFiClient());
@@ -495,9 +505,8 @@ bool HAManager::doRestAuthCheck(const ParsedUrl& u) {
         xSemaphoreTake(mutex_, portMAX_DELAY);
         state_ = HaState::ERROR;
         lastError_ = HaError::INVALID_URL;
-        setDetailLocked("Invalid URL format");
+        setDetailLocked("URL không hợp lệ");
         xSemaphoreGive(mutex_);
-        if (pausedWs) startWebSocket(u);
         return false;
     }
 
@@ -512,8 +521,6 @@ bool HAManager::doRestAuthCheck(const ParsedUrl& u) {
     int tlsErrCode = 0;
     if (code < 0 && u.isHttps && tlsClient) {
         tlsErrCode = tlsClient->lastError(tlsErr, sizeof(tlsErr));
-        Serial.printf("[HA-DBG] TLS lastError=%d (%s) httpErr=%s\n",
-                      tlsErrCode, tlsErr, http.errorToString(code).c_str());
     }
     http.end();
 
@@ -521,31 +528,31 @@ bool HAManager::doRestAuthCheck(const ParsedUrl& u) {
 
     xSemaphoreTake(mutex_, portMAX_DELAY);
     if (code == 200) {
+        state_ = HaState::READY;
         lastError_ = HaError::NONE;
-        setDetailLocked("Auth OK (HTTP 200)");
+        setDetailLocked("Kết nối HA OK (HTTP 200)");
         xSemaphoreGive(mutex_);
-        if (pausedWs) startWebSocket(u);
+        dataChanged_ = true;
         return true;
     } else if (code == 401 || code == 403) {
         state_ = HaState::ERROR;
         lastError_ = HaError::AUTH_FAILED;
-        setDetailLocked("Auth failed (HTTP %d) - check Token", code);
+        setDetailLocked("Sai Token (HTTP %d)", code);
     } else if (code < 0) {
         state_ = HaState::ERROR;
         lastError_ = HaError::UNREACHABLE;
         if (u.isHttps && tlsErrCode != 0) {
-            setDetailLocked("TLS err %d: %s", tlsErrCode, tlsErr);
+            setDetailLocked("TLS %d: %s", tlsErrCode, tlsErr);
         } else {
-            setDetailLocked("Connect err %d (%s)", code, http.errorToString(code).c_str());
+            setDetailLocked("Lỗi kết nối %d (%s)", code, http.errorToString(code).c_str());
         }
     } else {
         state_ = HaState::ERROR;
         lastError_ = HaError::HTTP_ERROR;
-        setDetailLocked("HTTP %d from /api/", code);
+        setDetailLocked("HTTP %d từ /api/", code);
     }
     xSemaphoreGive(mutex_);
     dataChanged_ = true;
-    if (pausedWs && lastError_ != HaError::AUTH_FAILED) startWebSocket(u);
     return false;
 }
 
@@ -554,27 +561,14 @@ bool HAManager::doRestFetchEntities(const ParsedUrl& u) {
     String fullUrl = String(cfg.haUrl) + "/api/states";
 
     IPAddress resolvedIp;
-    bool dnsOk = WiFi.hostByName(u.host, resolvedIp);
-    Serial.printf("[HA] Fetch %s (dns=%d ip=%s heap=%lu maxAlloc=%lu)\n",
-                  fullUrl.c_str(), dnsOk, dnsOk ? resolvedIp.toString().c_str() : "0.0.0.0",
-                  static_cast<unsigned long>(ESP.getFreeHeap()),
-                  static_cast<unsigned long>(ESP.getMaxAllocHeap()));
-    if (!dnsOk) {
+    if (!WiFi.hostByName(u.host, resolvedIp)) {
         xSemaphoreTake(mutex_, portMAX_DELAY);
         state_ = HaState::ERROR;
         lastError_ = HaError::UNREACHABLE;
-        setDetailLocked("DNS failed for %s", u.host);
+        setDetailLocked("DNS failed: %s", u.host);
         xSemaphoreGive(mutex_);
         dataChanged_ = true;
         return false;
-    }
-
-    // Always pause WS before HTTPS REST to avoid dual-TLS heap fragmentation
-    bool pausedWs = false;
-    if (wsStarted_ && (u.isHttps || ESP.getFreeHeap() < 90000)) {
-        stopWebSocket();
-        pausedWs = true;
-        vTaskDelay(pdMS_TO_TICKS(150));
     }
 
     HTTPClient http;
@@ -604,9 +598,8 @@ bool HAManager::doRestFetchEntities(const ParsedUrl& u) {
         xSemaphoreTake(mutex_, portMAX_DELAY);
         state_ = HaState::ERROR;
         lastError_ = HaError::INVALID_URL;
-        setDetailLocked("Invalid URL format");
+        setDetailLocked("URL không hợp lệ");
         xSemaphoreGive(mutex_);
-        if (pausedWs) startWebSocket(u);
         return false;
     }
 
@@ -621,8 +614,6 @@ bool HAManager::doRestFetchEntities(const ParsedUrl& u) {
     int tlsErrCode = 0;
     if (code < 0 && u.isHttps && tlsClient) {
         tlsErrCode = tlsClient->lastError(tlsErr, sizeof(tlsErr));
-        Serial.printf("[HA] TLS lastError=%d (%s) httpErr=%s\n",
-                      tlsErrCode, tlsErr, http.errorToString(code).c_str());
     }
     Serial.printf("[HA] REST GET /api/states -> HTTP %d (freeHeap=%lu)\n",
                   code, static_cast<unsigned long>(ESP.getFreeHeap()));
@@ -633,7 +624,7 @@ bool HAManager::doRestFetchEntities(const ParsedUrl& u) {
         state_ = HaState::ERROR;
         if (code == 401 || code == 403) {
             lastError_ = HaError::AUTH_FAILED;
-            setDetailLocked("Auth failed (HTTP %d) - check Token", code);
+            setDetailLocked("Sai Token (HTTP %d)", code);
         } else if (code < 0) {
             lastError_ = HaError::UNREACHABLE;
             if (u.isHttps && tlsErrCode != 0) {
@@ -643,19 +634,16 @@ bool HAManager::doRestFetchEntities(const ParsedUrl& u) {
             }
         } else {
             lastError_ = HaError::HTTP_ERROR;
-            setDetailLocked("HTTP %d from /api/states", code);
+            setDetailLocked("HTTP %d từ /api/states", code);
         }
         xSemaphoreGive(mutex_);
         dataChanged_ = true;
-        if (pausedWs && lastError_ != HaError::AUTH_FAILED) startWebSocket(u);
         return false;
     }
 
     String te = http.header("Transfer-Encoding");
     te.toLowerCase();
     bool isChunked = (te.indexOf("chunked") >= 0);
-    String ce = http.header("Content-Encoding");
-    Serial.printf("[HA] Response TE='%s' (chunked=%d) CE='%s'\n", te.c_str(), isChunked, ce.c_str());
 
     WiFiClient* rawStream = http.getStreamPtr();
     ChunkedHttpStream stream(rawStream, &http, isChunked);
@@ -697,7 +685,6 @@ bool HAManager::doRestFetchEntities(const ParsedUrl& u) {
                 strncpy(item.entityId, eid, sizeof(item.entityId) - 1);
 
                 const char* fname = doc["attributes"]["friendly_name"] | eid;
-                // UTF-8 safe copy so Vietnamese multi-byte chars are never cut in half
                 size_t maxCopy = sizeof(item.friendlyName) - 1;
                 size_t len = strlen(fname);
                 if (len > maxCopy) {
@@ -714,7 +701,7 @@ bool HAManager::doRestFetchEntities(const ParsedUrl& u) {
                 item.domain = dom;
                 tempCount++;
             }
-            vTaskDelay(1); // Yield to Wi-Fi/IDLE tasks
+            vTaskDelay(1);
         }
     }
 
@@ -731,7 +718,7 @@ bool HAManager::doRestFetchEntities(const ParsedUrl& u) {
         rebuildActiveListLocked();
         state_ = HaState::READY;
         lastError_ = HaError::NONE;
-        setDetailLocked("Loaded %d devices (%d active)", catalogCount_, entityCount_);
+        setDetailLocked("Đã tải %d thiết bị (%d kích hoạt)", catalogCount_, entityCount_);
         xSemaphoreGive(mutex_);
         free(tempList);
 
@@ -739,45 +726,38 @@ bool HAManager::doRestFetchEntities(const ParsedUrl& u) {
         saveCacheToNvs();
         dataChanged_ = true;
     }
-
-    if (pausedWs) {
-        startWebSocket(u);
-    }
     return true;
 }
 
+// Pure fire-and-forget REST service call (explicit turn_on/turn_off for reliable switch/light control)
 bool HAManager::doRestToggleEntity(const ParsedUrl& u, int index) {
     HaEntity target;
     if (!getEntity(index, target)) return false;
 
+    bool isActive = (target.domain == HaDomain::COVER)
+                        ? (strcmp(target.state, "open") == 0 || strcmp(target.state, "opening") == 0)
+                        : (strcmp(target.state, "on") == 0);
+
     const char* service = nullptr;
-    bool active = isEntityActiveState(target);
     if (target.domain == HaDomain::COVER) {
-        service = active ? "close_cover" : "open_cover";
+        service = isActive ? "close_cover" : "open_cover";
     } else if (target.domain == HaDomain::SCRIPT || target.domain == HaDomain::SCENE) {
         service = "turn_on";
     } else if (target.domain == HaDomain::BUTTON) {
         service = "press";
     } else {
-        service = active ? "turn_off" : "turn_on";
+        service = isActive ? "turn_off" : "turn_on";
     }
 
     const AppSettings& cfg = settings_.get();
     String fullUrl = String(cfg.haUrl) + "/api/services/" + domainName(target.domain) + "/" + service;
     String body = String("{\"entity_id\":\"") + target.entityId + "\"}";
 
-    bool pausedWs = false;
-    if (wsStarted_ && (u.isHttps || ESP.getFreeHeap() < 90000)) {
-        stopWebSocket();
-        pausedWs = true;
-        vTaskDelay(pdMS_TO_TICKS(120));
-    }
-
     HTTPClient http;
     std::unique_ptr<WiFiClient> plainClient;
     std::unique_ptr<WiFiClientSecure> tlsClient;
 
-    http.setTimeout(10000);
+    http.setTimeout(8000);
     http.setReuse(false);
 
     bool begun = false;
@@ -786,18 +766,15 @@ bool HAManager::doRestToggleEntity(const ParsedUrl& u, int index) {
         tlsClient.reset(new WiFiClientSecure());
         tlsClient->setInsecure();
         tlsClient->setAlpnProtocols(kAlpn);
-        tlsClient->setTimeout(12);
-        tlsClient->setHandshakeTimeout(15);
+        tlsClient->setTimeout(10);
+        tlsClient->setHandshakeTimeout(12);
         begun = http.begin(*tlsClient, fullUrl);
     } else {
         plainClient.reset(new WiFiClient());
         begun = http.begin(*plainClient, fullUrl);
     }
 
-    if (!begun) {
-        if (pausedWs) startWebSocket(u);
-        return false;
-    }
+    if (!begun) return false;
 
     String authHeader = String("Bearer ") + cfg.haToken;
     http.addHeader("Authorization", authHeader);
@@ -805,174 +782,41 @@ bool HAManager::doRestToggleEntity(const ParsedUrl& u, int index) {
     http.addHeader("Content-Type", "application/json");
     http.addHeader("Connection", "close");
 
+    uint32_t t0 = millis();
     int code = http.POST(body);
     http.end();
 
-    Serial.printf("[HA] Service %s/%s (%s) -> HTTP %d\n",
-                  domainName(target.domain), service, target.entityId, code);
+    Serial.printf("[HA] Fire %s/%s (%s) -> HTTP %d (%lums)\n",
+                  domainName(target.domain), service, target.entityId, code,
+                  static_cast<unsigned long>(millis() - t0));
 
+    xSemaphoreTake(mutex_, portMAX_DELAY);
     if (code == 200 || code == 201) {
-        // Optimistic update (will also be confirmed by WebSocket state_changed)
-        const char* nextSt = (target.domain == HaDomain::COVER)
-                                 ? (active ? "closed" : "open")
-                                 : ((target.domain == HaDomain::SCRIPT || target.domain == HaDomain::SCENE || target.domain == HaDomain::BUTTON)
-                                        ? "scening"
-                                        : (active ? "off" : "on"));
-        xSemaphoreTake(mutex_, portMAX_DELAY);
-        if (index < entityCount_ && strcmp(entities_[index].entityId, target.entityId) == 0) {
-            strncpy(entities_[index].state, nextSt, sizeof(entities_[index].state) - 1);
-            entities_[index].state[sizeof(entities_[index].state) - 1] = '\0';
-        }
-        if (catalog_) {
-            for (int c = 0; c < catalogCount_; ++c) {
-                if (strcmp(catalog_[c].entityId, target.entityId) == 0) {
-                    strncpy(catalog_[c].state, nextSt, sizeof(catalog_[c].state) - 1);
-                    catalog_[c].state[sizeof(catalog_[c].state) - 1] = '\0';
-                    break;
-                }
+        if (target.domain != HaDomain::SCRIPT && target.domain != HaDomain::SCENE && target.domain != HaDomain::BUTTON) {
+            const char* nextSt = (target.domain == HaDomain::COVER)
+                                     ? (isActive ? "closed" : "open")
+                                     : (isActive ? "off" : "on");
+            if (index < entityCount_ && strcmp(entities_[index].entityId, target.entityId) == 0) {
+                strncpy(entities_[index].state, nextSt, sizeof(entities_[index].state) - 1);
+                entities_[index].state[sizeof(entities_[index].state) - 1] = '\0';
             }
         }
         state_ = HaState::READY;
         lastError_ = HaError::NONE;
-        xSemaphoreGive(mutex_);
-        dataChanged_ = true;
-    } else {
-        xSemaphoreTake(mutex_, portMAX_DELAY);
-        if (code == 401 || code == 403) {
-            lastError_ = HaError::AUTH_FAILED;
-            setDetailLocked("Toggle auth err (HTTP %d)", code);
-        } else if (code < 0) {
-            lastError_ = HaError::UNREACHABLE;
-            setDetailLocked("Toggle connect err %d", code);
-        } else {
-            lastError_ = HaError::HTTP_ERROR;
-            setDetailLocked("Toggle HTTP %d", code);
-        }
-        xSemaphoreGive(mutex_);
-        dataChanged_ = true;
-    }
-
-    if (pausedWs) {
-        startWebSocket(u);
-    }
-    return (code == 200 || code == 201);
-}
-
-void HAManager::startWebSocket(const ParsedUrl& u) {
-    if (!u.valid || !wifi_.isConnected()) return;
-    gWs.onEvent(wsEventHandler);
-    gWs.setReconnectInterval(5000);
-    gWs.enableHeartbeat(25000, 5000, 2);
-    if (u.isHttps) {
-        gWs.beginSSL(u.host, u.port, "/api/websocket");
-    } else {
-        gWs.begin(u.host, u.port, "/api/websocket");
-    }
-    wsStarted_ = true;
-    wsAuthed_ = false;
-    Serial.printf("[HA-WS] Connecting %s://%s:%u/api/websocket\n",
-                  u.isHttps ? "wss" : "ws", u.host, u.port);
-}
-
-void HAManager::stopWebSocket() {
-    if (wsStarted_) {
-        gWs.disconnect();
-        wsStarted_ = false;
-        wsAuthed_ = false;
-    }
-}
-
-void HAManager::handleWsConnected() {
-    Serial.println("[HA-WS] Transport connected, waiting for auth_required...");
-    dataChanged_ = true;
-}
-
-void HAManager::handleWsDisconnected() {
-    if (wsAuthed_) {
-        Serial.println("[HA-WS] Disconnected (auto-reconnect enabled).");
-    }
-    wsAuthed_ = false;
-    dataChanged_ = true;
-}
-
-void HAManager::handleWsText(uint8_t* payload, size_t length) {
-    if (!payload || length == 0) return;
-
-    JsonDocument filter;
-    filter["type"] = true;
-    filter["event"]["event_type"] = true;
-    filter["event"]["data"]["entity_id"] = true;
-    filter["event"]["data"]["new_state"]["state"] = true;
-
-    JsonDocument doc;
-    DeserializationError err = deserializeJson(doc, payload, length, DeserializationOption::Filter(filter));
-    if (err) return;
-
-    const char* type = doc["type"] | "";
-    if (strcmp(type, "auth_required") == 0) {
-        String authMsg = String("{\"type\":\"auth\",\"access_token\":\"") + settings_.get().haToken + "\"}";
-        gWs.sendTXT(authMsg);
-        return;
-    }
-
-    if (strcmp(type, "auth_ok") == 0) {
-        wsAuthed_ = true;
-        xSemaphoreTake(mutex_, portMAX_DELAY);
-        state_ = HaState::READY;
-        lastError_ = HaError::NONE;
-        xSemaphoreGive(mutex_);
-        gWs.sendTXT("{\"id\":1,\"type\":\"subscribe_events\",\"event_type\":\"state_changed\"}");
-        Serial.println("[HA-WS] Authenticated & subscribed to state_changed!");
-        dataChanged_ = true;
-        return;
-    }
-
-    if (strcmp(type, "auth_invalid") == 0) {
-        Serial.println("[HA-WS] Auth invalid! Check HA token.");
-        xSemaphoreTake(mutex_, portMAX_DELAY);
-        state_ = HaState::ERROR;
+        setDetailLocked("Đã gửi %s: %s (%lums)", service, target.friendlyName, static_cast<unsigned long>(millis() - t0));
+    } else if (code == 401 || code == 403) {
         lastError_ = HaError::AUTH_FAILED;
-        setDetailLocked("WS auth_invalid - check Token");
-        xSemaphoreGive(mutex_);
-        stopWebSocket();
-        dataChanged_ = true;
-        return;
+        setDetailLocked("Sai Token (HTTP %d)", code);
+    } else if (code < 0) {
+        lastError_ = HaError::UNREACHABLE;
+        setDetailLocked("Lỗi gửi lệnh (%d)", code);
+    } else {
+        lastError_ = HaError::HTTP_ERROR;
+        setDetailLocked("Lỗi HTTP %d", code);
     }
-
-    if (strcmp(type, "event") == 0) {
-        const char* eid = doc["event"]["data"]["entity_id"] | "";
-        const char* newSt = doc["event"]["data"]["new_state"]["state"] | "";
-        if (eid[0] == '\0' || newSt[0] == '\0') return;
-
-        bool matched = false;
-        xSemaphoreTake(mutex_, portMAX_DELAY);
-        for (int i = 0; i < entityCount_; ++i) {
-            if (strcmp(entities_[i].entityId, eid) == 0) {
-                if (strcmp(entities_[i].state, newSt) != 0) {
-                    strncpy(entities_[i].state, newSt, sizeof(entities_[i].state) - 1);
-                    entities_[i].state[sizeof(entities_[i].state) - 1] = '\0';
-                    matched = true;
-                }
-                break;
-            }
-        }
-        if (catalog_) {
-            for (int c = 0; c < catalogCount_; ++c) {
-                if (strcmp(catalog_[c].entityId, eid) == 0) {
-                    strncpy(catalog_[c].state, newSt, sizeof(catalog_[c].state) - 1);
-                    catalog_[c].state[sizeof(catalog_[c].state) - 1] = '\0';
-                    break;
-                }
-            }
-        }
-        xSemaphoreGive(mutex_);
-
-        if (matched) {
-            Serial.printf("[HA-WS] State changed: %s -> %s\n", eid, newSt);
-            dataChanged_ = true;
-            wsUpdated_ = true;
-        }
-    }
+    xSemaphoreGive(mutex_);
+    dataChanged_ = true;
+    return (code == 200 || code == 201);
 }
 
 void HAManager::taskLoop() {
@@ -980,24 +824,22 @@ void HAManager::taskLoop() {
 
     if (reqConfig_) {
         reqConfig_ = false;
-        stopWebSocket();
         xSemaphoreTake(mutex_, portMAX_DELAY);
         lastError_ = HaError::NONE;
         state_ = HaState::IDLE;
-        setDetailLocked("Config updated, connecting...");
+        setDetailLocked("Đã lưu cấu hình HA");
         xSemaphoreGive(mutex_);
         if (wifiOk) {
-            reqReload_ = true;
+            reqTest_ = true;
         }
     }
 
     if (!wifiOk) {
         if (prevWifiOk_) {
-            stopWebSocket();
             xSemaphoreTake(mutex_, portMAX_DELAY);
             state_ = HaState::ERROR;
             lastError_ = HaError::NO_WIFI;
-            setDetailLocked("Wi-Fi disconnected");
+            setDetailLocked("Mất kết nối Wi-Fi");
             xSemaphoreGive(mutex_);
             dataChanged_ = true;
         }
@@ -1010,7 +852,7 @@ void HAManager::taskLoop() {
             xSemaphoreTake(mutex_, portMAX_DELAY);
             state_ = HaState::ERROR;
             lastError_ = HaError::NO_WIFI;
-            setDetailLocked("Wi-Fi not connected");
+            setDetailLocked("Chưa kết nối Wi-Fi");
             xSemaphoreGive(mutex_);
             dataChanged_ = true;
         }
@@ -1022,55 +864,23 @@ void HAManager::taskLoop() {
     bool hasConfig = (cfg.haUrl[0] != '\0' && cfg.haToken[0] != '\0');
     ParsedUrl u = parseUrl(cfg.haUrl);
 
+    // Ready immediately using NVS-cached active devices — no slow /api/states fetch on boot!
     if (!prevWifiOk_) {
         prevWifiOk_ = true;
-        if (hasConfig && u.valid) {
-            reqReload_ = true;
-        }
-    }
-
-    if (reqTest_ || reqReload_) {
-        bool isTest = reqTest_;
-        reqTest_ = false;
-        reqReload_ = false;
-
-        if (!hasConfig) {
-            xSemaphoreTake(mutex_, portMAX_DELAY);
-            state_ = HaState::ERROR;
-            lastError_ = HaError::NO_CONFIG;
-            setDetailLocked("Missing HA URL or Access Token");
-            xSemaphoreGive(mutex_);
-            dataChanged_ = true;
-            return;
-        }
-        if (!u.valid) {
-            xSemaphoreTake(mutex_, portMAX_DELAY);
-            state_ = HaState::ERROR;
-            lastError_ = HaError::INVALID_URL;
-            setDetailLocked("URL must start with http:// or https://");
-            xSemaphoreGive(mutex_);
-            dataChanged_ = true;
-            return;
-        }
-
         xSemaphoreTake(mutex_, portMAX_DELAY);
-        state_ = HaState::BUSY;
-        setDetailLocked("Connecting to %s...", u.host);
+        if (hasConfig && u.valid) {
+            state_ = HaState::READY;
+            lastError_ = HaError::NONE;
+            setDetailLocked("Sẵn sàng · REST (%d thiết bị)", entityCount_);
+        } else {
+            state_ = HaState::IDLE;
+            setDetailLocked("Chưa cấu hình HA URL/Token");
+        }
         xSemaphoreGive(mutex_);
         dataChanged_ = true;
-
-        bool ok = true;
-        if (isTest) {
-            ok = doRestAuthCheck(u);
-        }
-        if (ok) {
-            ok = doRestFetchEntities(u);
-        }
-        if (ok && !wsStarted_) {
-            startWebSocket(u);
-        }
     }
 
+    // Prioritize instant command execution first
     if (reqToggleIdx_ >= 0) {
         int idx = reqToggleIdx_;
         reqToggleIdx_ = -1;
@@ -1079,12 +889,44 @@ void HAManager::taskLoop() {
         }
     }
 
-    if (wsStarted_) {
-        gWs.loop();
-    } else if (hasConfig && u.valid && state_ == HaState::READY) {
-        if ((millis() - lastWsRetryMs_) >= 10000) {
-            lastWsRetryMs_ = millis();
-            startWebSocket(u);
+    // Explicit user-triggered Test or Reload (from Web UI / Menu / CLI)
+    if (reqTest_ || reqReload_) {
+        bool isTest = reqTest_;
+        bool isReload = reqReload_;
+        reqTest_ = false;
+        reqReload_ = false;
+
+        if (!hasConfig) {
+            xSemaphoreTake(mutex_, portMAX_DELAY);
+            state_ = HaState::ERROR;
+            lastError_ = HaError::NO_CONFIG;
+            setDetailLocked("Thiếu HA URL hoặc Token");
+            xSemaphoreGive(mutex_);
+            dataChanged_ = true;
+            return;
+        }
+        if (!u.valid) {
+            xSemaphoreTake(mutex_, portMAX_DELAY);
+            state_ = HaState::ERROR;
+            lastError_ = HaError::INVALID_URL;
+            setDetailLocked("URL phải bắt đầu bằng http:// hoặc https://");
+            xSemaphoreGive(mutex_);
+            dataChanged_ = true;
+            return;
+        }
+
+        xSemaphoreTake(mutex_, portMAX_DELAY);
+        state_ = HaState::BUSY;
+        setDetailLocked(isReload ? "Đang tải danh sách thiết bị..." : "Đang kiểm tra kết nối HA...");
+        xSemaphoreGive(mutex_);
+        dataChanged_ = true;
+
+        bool ok = true;
+        if (isTest) {
+            ok = doRestAuthCheck(u);
+        }
+        if (ok && isReload) {
+            doRestFetchEntities(u);
         }
     }
 }
@@ -1104,7 +946,7 @@ HaError HAManager::lastError() const {
 }
 
 bool HAManager::isWsConnected() const {
-    return wsAuthed_;
+    return false;
 }
 
 void HAManager::getLastDetail(char* out, size_t outSize) const {
@@ -1161,7 +1003,7 @@ const char* HAManager::stateShort() const {
     switch (state()) {
         case HaState::IDLE:       return "IDLE";
         case HaState::CONNECTING: return "CONN";
-        case HaState::READY:      return isWsConnected() ? "WS OK" : "OK";
+        case HaState::READY:      return "REST OK";
         case HaState::BUSY:       return "LOAD...";
         case HaState::ERROR:      return errorShort();
         default:                  return "IDLE";

@@ -130,3 +130,8 @@ Tất cả thông tin nhạy cảm (mật khẩu Wi-Fi, URL & Long-Lived Access 
 * Mở rộng hỗ trợ **`scene.`** (`scene/turn_on`) và **`button.`** (`button/press`), tăng catalog lên `160` thiết bị.
 * Danh sách *Thiết bị đang kích hoạt* trên Web hiển thị dạng hàng dọc toàn chiều rộng kèm **kéo thả (`⠿`)** và nút **`↑` / `↓`** để sắp xếp thứ tự ưu tiên lưu xuống NVS và đồng bộ thẳng lên màn hình ESP32.
 * Bổ sung tùy chọn **5 giây** cho tính năng *Tự tắt màn hình* trên cả ESP32 và Web Dashboard.
+
+### 6.7. Tối ưu lưu NVS khi reset & Chế độ Home Assistant thuần REST (Không chờ status)
+* **Fix mất danh sách HA khi reset:** Chuyển danh sách thiết bị đã chọn sang định dạng chuỗi rút gọn `sel_str` (~200 byte) và cache biến thiên `ent_v3` (đúng số lượng thiết bị kích hoạt thay vì blob cố định > 4KB vượt 1 trang NVS), đồng thời tự xóa các key cũ (`entities_v1`, `entities_v2`, `sel_v1`) khi lưu.
+* **Thuần REST API (bỏ WebSocket):** Gỡ thư viện `WebSockets` khỏi `platformio.ini` (giảm ~91KB Flash, tăng ~44KB RAM trống lên ~158KB), bỏ tự động tải `/api/states` lúc khởi động để bật mạch lên là điều khiển ngay từ NVS (chỉ tải `/api/states` khi bấm *Tải lại thiết bị* trên Web).
+* **Gửi lệnh tường minh `turn_on` / `turn_off`:** Với `light/switch/fan/input_boolean/cover`, mỗi lần bấm tự đảo trạng thái cục bộ và bắn thẳng `turn_on` hoặc `turn_off` (tránh lỗi kẹt `toggle` trên một số công tắc cloud/Tuya); `scene/script` bắn `turn_on`, `button` bắn `press`.

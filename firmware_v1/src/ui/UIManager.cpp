@@ -26,17 +26,17 @@ namespace {
     }
 
     const char* vnHaStateLabel(const HaEntity& e, bool& outActive) {
-        if (e.domain == HaDomain::COVER) {
-            outActive = (strcmp(e.state, "open") == 0 || strcmp(e.state, "opening") == 0);
-            return outActive ? "MỞ" : "ĐÓNG";
-        }
         if (e.domain == HaDomain::SCRIPT || e.domain == HaDomain::SCENE) {
-            outActive = (strcmp(e.state, "on") == 0);
+            outActive = true;
             return "CHẠY";
         }
         if (e.domain == HaDomain::BUTTON) {
-            outActive = false;
+            outActive = true;
             return "BẤM";
+        }
+        if (e.domain == HaDomain::COVER) {
+            outActive = (strcmp(e.state, "open") == 0 || strcmp(e.state, "opening") == 0);
+            return outActive ? "MỞ" : "ĐÓNG";
         }
         outActive = (strcmp(e.state, "on") == 0);
         return outActive ? "BẬT" : "TẮT";
