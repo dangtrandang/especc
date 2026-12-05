@@ -10,6 +10,7 @@
 #include "core/CalendarManager.h"
 #include "net/WiFiManager.h"
 #include "net/BLEManager.h"
+#include "net/HAManager.h"
 #include "ui/UIManager.h"
 
 DisplayDriver   display;
@@ -22,18 +23,25 @@ ClockManager    clockMgr;
 CalendarManager calendarMgr;
 WiFiManager     wifiMgr(settings, clockMgr);
 BLEManager      bleMgr;
+HAManager       haMgr(settings, wifiMgr);
 
-UIManager ui(display, sensors, haptic, power, settings, clockMgr, calendarMgr, wifiMgr, bleMgr);
+UIManager ui(display, sensors, haptic, power, settings, clockMgr, calendarMgr, wifiMgr, bleMgr, haMgr);
 
 static String cliLine;
 
 static void printCliHelp() {
-    Serial.println("--- Serial CLI Commands (Stage 3) ---");
+    Serial.println("--- Serial CLI Commands (Stage 4) ---");
     Serial.println("  wifi set <ssid>|<pass>  : Save Wi-Fi credentials to NVS & connect");
     Serial.println("  wifi on | off | status  : Control/inspect Wi-Fi & NTP");
-    Serial.println("  ntp sync                : Trigger NTP sync (when Wi-Fi connected)");
-    Serial.println("  ble on | off | status   : Control/inspect BLE (TS-ESP32-S3)");
+    Serial.println("  ntp sync                : Trigger NTP sync");
+    Serial.println("  ble on | off | status   : Control/inspect BLE");
     Serial.println("  ble send <payload>      : Send CMD#seq:<payload> to phone & wait ACK");
+    Serial.println("  ha set_url <url>        : Save Home Assistant URL to NVS");
+    Serial.println("  ha set_token <token>    : Save HA Long-Lived Token to NVS (masked)");
+    Serial.println("  ha status               : Show HA state, URL, masked token, entities");
+    Serial.println("  ha test                 : Test REST auth, load entities & start WSS");
+    Serial.println("  ha reload               : Reload filtered entity list");
+    Serial.println("  ha toggle <idx>         : Toggle entity by index");
 }
 
 static void handleCliCommand(String cmd) {
@@ -108,8 +116,52 @@ static void handleCliCommand(String cmd) {
                       static_cast<unsigned long>(bleMgr.txSeq()),
                       static_cast<unsigned long>(bleMgr.ackCount()),
                       bleMgr.lastTx(), bleMgr.lastRx());
+    } else if (cmd.startsWith("ha set_url ")) {
+        String url = cmd.substring(11);
+        url.trim();
+        settings.setHaUrl(url.c_str());
+        settings.save();
+        haMgr.onConfigUpdated();
+        Serial.printf("[HA] Saved URL='%s' to NVS.\n", settings.get().haUrl);
+        ui.forceRedraw();
+    } else if (cmd.startsWith("ha set_token ")) {
+        String tok = cmd.substring(13);
+        tok.trim();
+        settings.setHaToken(tok.c_str());
+        settings.save();
+        haMgr.onConfigUpdated();
+        // NEVER print token value to Serial!
+        Serial.printf("[HA] Saved token to NVS (masked, len=%u).\n",
+                      static_cast<unsigned>(strlen(settings.get().haToken)));
+        ui.forceRedraw();
+    } else if (cmd.equalsIgnoreCase("ha status")) {
+        const AppSettings& cfg = settings.get();
+        size_t tokLen = strlen(cfg.haToken);
+        Serial.printf("[HA] State=%s Error=%s WS=%s URL='%s' Token=%s Entities=%d FreeHeap=%lu\n",
+                      haMgr.stateShort(), haMgr.errorShort(),
+                      haMgr.isWsConnected() ? "CONNECTED" : "DISCONNECTED",
+                      cfg.haUrl[0] ? cfg.haUrl : "(unset)",
+                      tokLen > 0 ? "SET (masked)" : "UNSET",
+                      haMgr.entityCount(),
+                      static_cast<unsigned long>(ESP.getFreeHeap()));
+        for (int i = 0; i < haMgr.entityCount(); ++i) {
+            HaEntity e;
+            if (haMgr.getEntity(i, e)) {
+                Serial.printf("  [%d] %s | %s | %s\n", i, e.entityId, e.friendlyName, e.state);
+            }
+        }
+    } else if (cmd.equalsIgnoreCase("ha test")) {
+        Serial.println("[HA] Running REST auth test + entity fetch + WSS...");
+        haMgr.requestTest();
+    } else if (cmd.equalsIgnoreCase("ha reload")) {
+        Serial.println("[HA] Reloading entity list...");
+        haMgr.requestReload();
+    } else if (cmd.startsWith("ha toggle ")) {
+        int idx = cmd.substring(10).toInt();
+        Serial.printf("[HA] Requesting toggle for entity index %d...\n", idx);
+        haMgr.requestToggle(idx);
     } else {
-        Serial.printf("[CLI] Unknown command: '%s' (type 'help')\n", cmd.c_str());
+        Serial.printf("[CLI] Unknown command (type 'help')\n");
     }
 }
 
@@ -121,7 +173,7 @@ static void pollSerialCli() {
                 handleCliCommand(cliLine);
                 cliLine = "";
             }
-        } else if (cliLine.length() < 120) {
+        } else if (cliLine.length() < 384) {
             cliLine += c;
         }
     }
@@ -136,8 +188,8 @@ void setup() {
     delay(100);
 
     Serial.println("\n==========================================");
-    Serial.println("  TS-ESP32-S3 FIRMWARE v1 - STAGE 3");
-    Serial.println("  Connectivity: Wi-Fi + NTP + BLE (ACK)");
+    Serial.println("  TS-ESP32-S3 FIRMWARE v1 - STAGE 4");
+    Serial.println("  Home Assistant Direct Wi-Fi (REST + WSS)");
     Serial.println("==========================================");
 
     bool okSettings = settings.begin();
@@ -154,12 +206,15 @@ void setup() {
 
     wifiMgr.begin();
     bleMgr.begin(cfg.bleEnabled);
+    haMgr.begin();
 
     char pwrBuf[20];
     power.formatShort(pwrBuf, sizeof(pwrBuf));
 
-    Serial.printf("[INIT] Settings (NVS): %s (WiFi=%d SSID='%s', BLE=%d)\n",
-                  okSettings ? "OK" : "FAIL", cfg.wifiEnabled, cfg.wifiSsid, cfg.bleEnabled);
+    Serial.printf("[INIT] Settings (NVS): %s (WiFi=%d SSID='%s', BLE=%d, HA_URL=%s, HA_TOK=%s)\n",
+                  okSettings ? "OK" : "FAIL", cfg.wifiEnabled, cfg.wifiSsid, cfg.bleEnabled,
+                  cfg.haUrl[0] ? cfg.haUrl : "(unset)",
+                  cfg.haToken[0] ? "SET(masked)" : "UNSET");
     Serial.printf("[INIT] ClockManager:   %s | Power: %s (%s)\n",
                   okClock ? "OK" : "FAIL", okPower ? "OK" : "FAIL", pwrBuf);
     Serial.printf("[INIT] Display: %s | Haptic: %s | Input: %s | BMP280: %s | QMI8658C: %s\n",
@@ -169,7 +224,7 @@ void setup() {
 
     ui.begin();
     haptic.confirm();
-    Serial.println("[STAGE 3] Ready.");
+    Serial.println("[STAGE 4] Ready.");
 }
 
 void loop() {
@@ -188,6 +243,12 @@ void loop() {
         ui.forceRedraw();
     }
     if (bleMgr.consumeStateChanged()) {
+        ui.forceRedraw();
+    }
+    if (haMgr.consumeDataChanged()) {
+        ui.forceRedraw();
+    }
+    if (haMgr.consumeWsUpdateEvent()) {
         ui.forceRedraw();
     }
 

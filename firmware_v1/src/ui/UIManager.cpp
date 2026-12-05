@@ -1,5 +1,6 @@
 #include "UIManager.h"
 #include <stdio.h>
+#include <string.h>
 
 namespace {
     constexpr uint16_t COL_BG_DARK    = 0x0841;
@@ -21,7 +22,8 @@ UIManager::UIManager(DisplayDriver& display,
                      ClockManager& clock,
                      CalendarManager& calendar,
                      WiFiManager& wifi,
-                     BLEManager& ble)
+                     BLEManager& ble,
+                     HAManager& ha)
     : display_(display),
       sensors_(sensors),
       haptic_(haptic),
@@ -30,7 +32,8 @@ UIManager::UIManager(DisplayDriver& display,
       clock_(clock),
       calendar_(calendar),
       wifi_(wifi),
-      ble_(ble) {}
+      ble_(ble),
+      ha_(ha) {}
 
 void UIManager::begin() {
     DateTime dt = clock_.now();
@@ -50,20 +53,24 @@ void UIManager::handleInput(InputEvent ev) {
     if (ev == InputEvent::NONE) return;
 
     switch (screen_) {
-        case ScreenId::HOME:      handleHomeInput(ev);     break;
-        case ScreenId::CALENDAR:  handleCalendarInput(ev); break;
-        case ScreenId::SENSORS:   handleSensorsInput(ev);  break;
-        case ScreenId::CONNECT:   handleConnectInput(ev);  break;
-        case ScreenId::MENU:      handleMenuInput(ev);     break;
-        case ScreenId::SETTINGS:  handleSettingsInput(ev); break;
-        case ScreenId::CLOCK_SET: handleClockSetInput(ev); break;
+        case ScreenId::HOME:       handleHomeInput(ev);      break;
+        case ScreenId::CALENDAR:   handleCalendarInput(ev);  break;
+        case ScreenId::SENSORS:    handleSensorsInput(ev);   break;
+        case ScreenId::CONNECT:    handleConnectInput(ev);   break;
+        case ScreenId::HA_LIST:    handleHaListInput(ev);    break;
+        case ScreenId::HA_CONTROL: handleHaControlInput(ev); break;
+        case ScreenId::MENU:       handleMenuInput(ev);      break;
+        case ScreenId::SETTINGS:   handleSettingsInput(ev);  break;
+        case ScreenId::CLOCK_SET:  handleClockSetInput(ev);  break;
     }
     dirty_ = true;
 }
 
 void UIManager::update() {
     uint32_t now = millis();
-    uint32_t interval = (screen_ == ScreenId::HOME || screen_ == ScreenId::SENSORS || screen_ == ScreenId::CONNECT) ? 500 : 1000;
+    uint32_t interval = (screen_ == ScreenId::HOME || screen_ == ScreenId::SENSORS ||
+                         screen_ == ScreenId::CONNECT || screen_ == ScreenId::HA_LIST ||
+                         screen_ == ScreenId::HA_CONTROL) ? 500 : 1000;
     if (dirty_ || (now - lastPeriodicDrawMs_) >= interval) {
         lastPeriodicDrawMs_ = now;
         dirty_ = false;
@@ -117,7 +124,7 @@ void UIManager::handleSensorsInput(InputEvent ev) {
         screen_ = ScreenId::CALENDAR;
         haptic_.click();
     } else if (ev == InputEvent::PRESS) {
-        menuIndex_ = 2;
+        menuIndex_ = 3;
         screen_ = ScreenId::MENU;
         haptic_.click();
     } else if (ev == InputEvent::LONG_PRESS) {
@@ -150,12 +157,52 @@ void UIManager::handleConnectInput(InputEvent ev) {
             ble_.setEnabled(true);
             haptic_.confirm();
         } else {
-            // Advertising: pulse feedback
             haptic_.click();
         }
     } else if (ev == InputEvent::LONG_PRESS) {
         screen_ = ScreenId::HOME;
         haptic_.confirm();
+    }
+}
+
+void UIManager::handleHaListInput(InputEvent ev) {
+    int count = ha_.entityCount();
+    int totalRows = count + 1; // Last row is always "[Reload Entities]"
+
+    if (haIndex_ >= totalRows) haIndex_ = totalRows - 1;
+    if (haIndex_ < 0) haIndex_ = 0;
+
+    if (ev == InputEvent::ROTATE_RIGHT) {
+        haIndex_ = (haIndex_ + 1) % totalRows;
+        haptic_.click();
+    } else if (ev == InputEvent::ROTATE_LEFT) {
+        haIndex_ = (haIndex_ + totalRows - 1) % totalRows;
+        haptic_.click();
+    } else if (ev == InputEvent::PRESS) {
+        if (haIndex_ == count) {
+            ha_.requestReload();
+            haptic_.confirm();
+        } else if (count > 0) {
+            screen_ = ScreenId::HA_CONTROL;
+            haptic_.click();
+        }
+    } else if (ev == InputEvent::LONG_PRESS) {
+        screen_ = ScreenId::MENU;
+        haptic_.confirm();
+    }
+
+    if (haIndex_ < haScroll_) haScroll_ = haIndex_;
+    else if (haIndex_ >= haScroll_ + 4) haScroll_ = haIndex_ - 3;
+    if (haScroll_ < 0) haScroll_ = 0;
+}
+
+void UIManager::handleHaControlInput(InputEvent ev) {
+    if (ev == InputEvent::PRESS) {
+        ha_.requestToggle(haIndex_);
+        haptic_.confirm();
+    } else if (ev == InputEvent::LONG_PRESS) {
+        screen_ = ScreenId::HA_LIST;
+        haptic_.click();
     }
 }
 
@@ -170,15 +217,20 @@ void UIManager::handleMenuInput(InputEvent ev) {
         haptic_.confirm();
         switch (menuIndex_) {
             case 0: screen_ = ScreenId::HOME; break;
-            case 1: {
+            case 1:
+                haIndex_ = 0;
+                haScroll_ = 0;
+                screen_ = ScreenId::HA_LIST;
+                break;
+            case 2: {
                 DateTime dt = clock_.now();
                 calendar_.setView(dt.year, dt.month);
                 screen_ = ScreenId::CALENDAR;
                 break;
             }
-            case 2: screen_ = ScreenId::SENSORS; break;
-            case 3: screen_ = ScreenId::CONNECT; break;
-            case 4:
+            case 3: screen_ = ScreenId::SENSORS; break;
+            case 4: screen_ = ScreenId::CONNECT; break;
+            case 5:
                 settingsEditing_ = false;
                 screen_ = ScreenId::SETTINGS;
                 break;
@@ -375,13 +427,15 @@ void UIManager::render() {
     TFT_eSprite& s = display_.canvas();
 
     switch (screen_) {
-        case ScreenId::HOME:      drawHome(s);     break;
-        case ScreenId::CALENDAR:  drawCalendar(s); break;
-        case ScreenId::SENSORS:   drawSensors(s);  break;
-        case ScreenId::CONNECT:   drawConnect(s);  break;
-        case ScreenId::MENU:      drawMenu(s);     break;
-        case ScreenId::SETTINGS:  drawSettings(s); break;
-        case ScreenId::CLOCK_SET: drawClockSet(s); break;
+        case ScreenId::HOME:       drawHome(s);      break;
+        case ScreenId::CALENDAR:   drawCalendar(s);  break;
+        case ScreenId::SENSORS:    drawSensors(s);   break;
+        case ScreenId::CONNECT:    drawConnect(s);   break;
+        case ScreenId::HA_LIST:    drawHaList(s);    break;
+        case ScreenId::HA_CONTROL: drawHaControl(s); break;
+        case ScreenId::MENU:       drawMenu(s);      break;
+        case ScreenId::SETTINGS:   drawSettings(s);  break;
+        case ScreenId::CLOCK_SET:  drawClockSet(s);  break;
     }
     display_.pushCanvas();
 }
@@ -432,7 +486,6 @@ void UIManager::drawWallpaper(TFT_eSprite& s, uint8_t wallpaperId) {
 void UIManager::drawStatusBar(TFT_eSprite& s) {
     s.fillRect(0, 0, DisplayDriver::WIDTH, 18, COL_BAR_BG);
 
-    // Wi-Fi live status
     uint16_t wCol = COL_MUTED;
     if (wifi_.state() == WiFiState::CONNECTED) wCol = COL_GREEN_SOFT;
     else if (wifi_.state() == WiFiState::CONNECTING) wCol = TFT_YELLOW;
@@ -444,7 +497,6 @@ void UIManager::drawStatusBar(TFT_eSprite& s) {
     s.setTextColor(wCol, COL_BAR_BG);
     s.drawString(wBuf, 5, 2, 2);
 
-    // BLE live status
     uint16_t bCol = COL_MUTED;
     if (ble_.state() == BleState::CONNECTED) bCol = COL_GREEN_SOFT;
     else if (ble_.state() == BleState::ADVERTISING) bCol = COL_ACCENT;
@@ -454,7 +506,6 @@ void UIManager::drawStatusBar(TFT_eSprite& s) {
     s.setTextColor(bCol, COL_BAR_BG);
     s.drawString(bBuf, 82, 2, 2);
 
-    // Honest Power status (USB / --%)
     char pwrBuf[20];
     power_.formatShort(pwrBuf, sizeof(pwrBuf));
     s.setTextDatum(TR_DATUM);
@@ -499,7 +550,6 @@ void UIManager::drawHome(TFT_eSprite& s) {
     s.setTextColor(TFT_YELLOW);
     s.drawString(dateBuf, 120, 84, 2);
 
-    // Bottom BMP280 card
     s.fillRoundRect(6, 102, 228, 26, 6, COL_CARD_BG);
     s.drawRoundRect(6, 102, 228, 26, 6, s.color565(50, 70, 90));
 
@@ -620,7 +670,6 @@ void UIManager::drawConnect(TFT_eSprite& s) {
     const AppSettings& cfg = settings_.get();
     char buf[48];
 
-    // Wi-Fi + NTP card
     s.fillRoundRect(6, 23, 228, 44, 6, COL_CARD_BG);
     s.setTextDatum(TL_DATUM);
     s.setTextColor(TFT_YELLOW, COL_CARD_BG);
@@ -637,7 +686,6 @@ void UIManager::drawConnect(TFT_eSprite& s) {
     }
     s.drawString(buf, 12, 46, 2);
 
-    // BLE + ACK card
     s.fillRoundRect(6, 72, 228, 58, 6, COL_CARD_BG);
     s.setTextColor(COL_ACCENT, COL_CARD_BG);
     snprintf(buf, sizeof(buf), "BLE: %s  ACK: %s", ble_.stateShort(), ble_.ackShort());
@@ -662,6 +710,114 @@ void UIManager::drawConnect(TFT_eSprite& s) {
     }
 }
 
+void UIManager::drawHaList(TFT_eSprite& s) {
+    s.fillSprite(COL_BG_DARK);
+    s.fillRect(0, 0, DisplayDriver::WIDTH, 22, COL_BAR_BG);
+
+    int count = ha_.entityCount();
+    char hdr[32];
+    snprintf(hdr, sizeof(hdr), "HA: %s (%d)", ha_.stateShort(), count);
+    uint16_t hdrCol = (ha_.state() == HaState::ERROR) ? COL_SUNDAY :
+                      (ha_.isWsConnected() ? COL_GREEN_SOFT : TFT_WHITE);
+    s.setTextDatum(ML_DATUM);
+    s.setTextColor(hdrCol, COL_BAR_BG);
+    s.drawString(hdr, 6, 11, 2);
+
+    s.setTextDatum(MR_DATUM);
+    s.setTextColor(COL_MUTED, COL_BAR_BG);
+    s.drawString("Hold:Menu", DisplayDriver::WIDTH - 6, 11, 1);
+
+    int totalRows = count + 1;
+    for (int row = 0; row < 4; ++row) {
+        int idx = haScroll_ + row;
+        if (idx >= totalRows) break;
+
+        int y = 27 + row * 26;
+        bool sel = (idx == haIndex_);
+        uint16_t bg = sel ? COL_HIGHLIGHT : COL_CARD_BG;
+        s.fillRoundRect(6, y, DisplayDriver::WIDTH - 16, 22, 5, bg);
+
+        if (idx == count) {
+            s.setTextDatum(MC_DATUM);
+            s.setTextColor(sel ? TFT_WHITE : COL_ACCENT, bg);
+            s.drawString("[ Reload Entities ]", (DisplayDriver::WIDTH - 6) / 2, y + 11, 2);
+        } else {
+            HaEntity e;
+            if (ha_.getEntity(idx, e)) {
+                char nameBuf[20];
+                snprintf(nameBuf, sizeof(nameBuf), "%.17s", e.friendlyName);
+                s.setTextDatum(ML_DATUM);
+                s.setTextColor(sel ? TFT_WHITE : TFT_LIGHTGREY, bg);
+                s.drawString(nameBuf, 12, y + 11, 2);
+
+                bool isOn = (strcmp(e.state, "on") == 0 || strcmp(e.state, "open") == 0);
+                uint16_t stCol = isOn ? COL_GREEN_SOFT : COL_MUTED;
+                if (sel && isOn) stCol = TFT_YELLOW;
+                else if (sel) stCol = TFT_WHITE;
+
+                s.setTextDatum(MR_DATUM);
+                s.setTextColor(stCol, bg);
+                s.drawString(e.state, DisplayDriver::WIDTH - 16, y + 11, 2);
+            }
+        }
+    }
+
+    if (totalRows > 4) {
+        int trackH = 102;
+        int thumbH = (trackH * 4) / totalRows;
+        if (thumbH < 12) thumbH = 12;
+        int thumbY = 27 + (haScroll_ * (trackH - thumbH)) / (totalRows - 4);
+        s.drawFastVLine(DisplayDriver::WIDTH - 5, 27, trackH, s.color565(40, 50, 60));
+        s.fillRect(DisplayDriver::WIDTH - 6, thumbY, 3, thumbH, COL_ACCENT);
+    }
+}
+
+void UIManager::drawHaControl(TFT_eSprite& s) {
+    s.fillSprite(COL_BG_DARK);
+    s.fillRect(0, 0, DisplayDriver::WIDTH, 22, COL_BAR_BG);
+
+    HaEntity e;
+    if (!ha_.getEntity(haIndex_, e)) {
+        screen_ = ScreenId::HA_LIST;
+        return;
+    }
+
+    char hdr[28];
+    snprintf(hdr, sizeof(hdr), "HA %s", HAManager::domainName(e.domain));
+    s.setTextDatum(ML_DATUM);
+    s.setTextColor(TFT_WHITE, COL_BAR_BG);
+    s.drawString(hdr, 8, 11, 2);
+
+    s.setTextDatum(MR_DATUM);
+    s.setTextColor(COL_MUTED, COL_BAR_BG);
+    s.drawString("Hold:Back", DisplayDriver::WIDTH - 8, 11, 1);
+
+    // Entity name + ID
+    s.setTextDatum(MC_DATUM);
+    s.setTextColor(TFT_WHITE, COL_BG_DARK);
+    s.drawString(e.friendlyName, 120, 38, 2);
+
+    s.setTextColor(COL_MUTED, COL_BG_DARK);
+    s.drawString(e.entityId, 120, 55, 1);
+
+    // State badge
+    bool active = (strcmp(e.state, "on") == 0 || strcmp(e.state, "open") == 0);
+    uint16_t badgeCol = active ? COL_GREEN_SOFT : COL_CARD_BG;
+    s.fillRoundRect(50, 68, 140, 28, 8, badgeCol);
+    s.setTextColor(active ? TFT_BLACK : TFT_WHITE, badgeCol);
+    char stBuf[24];
+    snprintf(stBuf, sizeof(stBuf), "STATE: %s", e.state);
+    s.drawString(stBuf, 120, 82, 2);
+
+    // Action hint
+    const char* actionLabel = (e.domain == HaDomain::COVER)
+                                  ? (active ? "Press: CLOSE" : "Press: OPEN")
+                                  : (active ? "Press: TURN OFF" : "Press: TURN ON");
+    s.fillRoundRect(30, 104, 180, 22, 6, COL_HIGHLIGHT);
+    s.setTextColor(TFT_WHITE, COL_HIGHLIGHT);
+    s.drawString(actionLabel, 120, 115, 2);
+}
+
 void UIManager::drawMenu(TFT_eSprite& s) {
     s.fillSprite(COL_BG_DARK);
     s.fillRect(0, 0, DisplayDriver::WIDTH, 22, COL_BAR_BG);
@@ -675,6 +831,7 @@ void UIManager::drawMenu(TFT_eSprite& s) {
 
     static const char* ITEMS[MENU_COUNT] = {
         "Home (Clock)",
+        "Home Assistant",
         "Calendar",
         "Sensors",
         "Connect (WiFi/BLE)",
@@ -687,7 +844,7 @@ void UIManager::drawMenu(TFT_eSprite& s) {
         int y = 27 + row * 26;
         bool sel = (idx == menuIndex_);
         uint16_t bg = sel ? COL_HIGHLIGHT : COL_CARD_BG;
-        s.fillRoundRect(8, y, DisplayDriver::WIDTH - 16, 22, 5, bg);
+        s.fillRoundRect(8, y, DisplayDriver::WIDTH - 18, 22, 5, bg);
         s.setTextDatum(ML_DATUM);
         s.setTextColor(sel ? TFT_WHITE : TFT_LIGHTGREY, bg);
         s.drawString(ITEMS[idx], 18, y + 11, 2);
@@ -696,6 +853,12 @@ void UIManager::drawMenu(TFT_eSprite& s) {
             s.drawString(">", DisplayDriver::WIDTH - 18, y + 11, 2);
         }
     }
+
+    int trackH = 102;
+    int thumbH = (trackH * 4) / MENU_COUNT;
+    int thumbY = 27 + (menuScroll_ * (trackH - thumbH)) / (MENU_COUNT - 4);
+    s.drawFastVLine(DisplayDriver::WIDTH - 5, 27, trackH, s.color565(40, 50, 60));
+    s.fillRect(DisplayDriver::WIDTH - 6, thumbY, 3, thumbH, COL_ACCENT);
 }
 
 void UIManager::drawSettings(TFT_eSprite& s) {

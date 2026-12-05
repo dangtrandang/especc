@@ -16,6 +16,10 @@ struct AppSettings {
     char     wifiSsid[33]     = "";
     char     wifiPass[65]     = "";
 
+    // Home Assistant config stored in NVS (never hardcoded, token never logged)
+    char     haUrl[96]        = "";
+    char     haToken[256]     = "";
+
     // Saved manual/NTP clock baseline
     uint16_t savedYear        = 2026;
     uint8_t  savedMonth       = 12;
@@ -35,6 +39,8 @@ public:
     const AppSettings& get() const { return settings_; }
 
     void setWifiCredentials(const char* ssid, const char* pass);
+    void setHaUrl(const char* url);
+    void setHaToken(const char* token);
 
     static const char* wallpaperName(uint8_t id);
 

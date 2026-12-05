@@ -11,12 +11,15 @@
 #include "core/CalendarManager.h"
 #include "net/WiFiManager.h"
 #include "net/BLEManager.h"
+#include "net/HAManager.h"
 
 enum class ScreenId : uint8_t {
     HOME = 0,
     CALENDAR,
     SENSORS,
     CONNECT,
+    HA_LIST,
+    HA_CONTROL,
     MENU,
     SETTINGS,
     CLOCK_SET
@@ -32,7 +35,8 @@ public:
               ClockManager& clock,
               CalendarManager& calendar,
               WiFiManager& wifi,
-              BLEManager& ble);
+              BLEManager& ble,
+              HAManager& ha);
 
     void begin();
     void handleInput(InputEvent ev);
@@ -49,6 +53,8 @@ private:
     void drawCalendar(TFT_eSprite& s);
     void drawSensors(TFT_eSprite& s);
     void drawConnect(TFT_eSprite& s);
+    void drawHaList(TFT_eSprite& s);
+    void drawHaControl(TFT_eSprite& s);
     void drawMenu(TFT_eSprite& s);
     void drawSettings(TFT_eSprite& s);
     void drawClockSet(TFT_eSprite& s);
@@ -57,6 +63,8 @@ private:
     void handleCalendarInput(InputEvent ev);
     void handleSensorsInput(InputEvent ev);
     void handleConnectInput(InputEvent ev);
+    void handleHaListInput(InputEvent ev);
+    void handleHaControlInput(InputEvent ev);
     void handleMenuInput(InputEvent ev);
     void handleSettingsInput(InputEvent ev);
     void handleClockSetInput(InputEvent ev);
@@ -74,6 +82,7 @@ private:
     CalendarManager& calendar_;
     WiFiManager&     wifi_;
     BLEManager&      ble_;
+    HAManager&       ha_;
 
     ScreenId screen_ = ScreenId::HOME;
     bool dirty_ = true;
@@ -82,7 +91,11 @@ private:
     // Menu state
     int8_t menuIndex_  = 0;
     int8_t menuScroll_ = 0;
-    static constexpr int8_t MENU_COUNT = 5;
+    static constexpr int8_t MENU_COUNT = 6;
+
+    // HA list state
+    int haIndex_  = 0;
+    int haScroll_ = 0;
 
     // Settings state
     int8_t settingsIndex_  = 0;

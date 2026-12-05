@@ -28,10 +28,12 @@ bool SettingsManager::begin() {
 
     String ssid = prefs.getString("w_ssid", "");
     String pass = prefs.getString("w_pass", "");
-    strncpy(settings_.wifiSsid, ssid.c_str(), sizeof(settings_.wifiSsid) - 1);
-    settings_.wifiSsid[sizeof(settings_.wifiSsid) - 1] = '\0';
-    strncpy(settings_.wifiPass, pass.c_str(), sizeof(settings_.wifiPass) - 1);
-    settings_.wifiPass[sizeof(settings_.wifiPass) - 1] = '\0';
+    setWifiCredentials(ssid.c_str(), pass.c_str());
+
+    String haUrl = prefs.getString("ha_url", "");
+    String haTok = prefs.getString("ha_tok", "");
+    setHaUrl(haUrl.c_str());
+    setHaToken(haTok.c_str());
 
     settings_.savedYear        = prefs.getUShort("yr", 2026);
     settings_.savedMonth       = prefs.getUChar("mo", 12);
@@ -73,6 +75,8 @@ bool SettingsManager::save() {
     prefs.putBool("ble_en",    settings_.bleEnabled);
     prefs.putString("w_ssid",  settings_.wifiSsid);
     prefs.putString("w_pass",  settings_.wifiPass);
+    prefs.putString("ha_url",  settings_.haUrl);
+    prefs.putString("ha_tok",  settings_.haToken);
 
     prefs.putUShort("yr",      settings_.savedYear);
     prefs.putUChar("mo",       settings_.savedMonth);
@@ -91,6 +95,23 @@ void SettingsManager::setWifiCredentials(const char* ssid, const char* pass) {
     settings_.wifiSsid[sizeof(settings_.wifiSsid) - 1] = '\0';
     strncpy(settings_.wifiPass, pass, sizeof(settings_.wifiPass) - 1);
     settings_.wifiPass[sizeof(settings_.wifiPass) - 1] = '\0';
+}
+
+void SettingsManager::setHaUrl(const char* url) {
+    if (!url) url = "";
+    strncpy(settings_.haUrl, url, sizeof(settings_.haUrl) - 1);
+    settings_.haUrl[sizeof(settings_.haUrl) - 1] = '\0';
+    // Strip trailing slash for clean API endpoint joining
+    size_t len = strlen(settings_.haUrl);
+    while (len > 0 && settings_.haUrl[len - 1] == '/') {
+        settings_.haUrl[--len] = '\0';
+    }
+}
+
+void SettingsManager::setHaToken(const char* token) {
+    if (!token) token = "";
+    strncpy(settings_.haToken, token, sizeof(settings_.haToken) - 1);
+    settings_.haToken[sizeof(settings_.haToken) - 1] = '\0';
 }
 
 const char* SettingsManager::wallpaperName(uint8_t id) {
