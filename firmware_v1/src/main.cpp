@@ -41,6 +41,7 @@ static void printCliHelp() {
     Serial.println("--- Serial CLI Commands (Stage 4) ---");
     Serial.println("  wifi set <ssid>|<pass>  : Save Wi-Fi credentials to NVS & connect");
     Serial.println("  wifi on | off | status  : Control/inspect Wi-Fi & NTP");
+    Serial.println("  wifi nap <sec>          : Set Wi-Fi Nap timeout (0=OFF, default 120s)");
     Serial.println("  ntp sync                : Trigger NTP sync");
     Serial.println("  ble on | off | status   : Control/inspect BLE");
     Serial.println("  ble send <payload>      : Send CMD#seq:<payload> to phone & wait ACK");
@@ -92,6 +93,14 @@ static void handleCliCommand(String cmd) {
         settings.get().wifiEnabled = false;
         settings.save();
         wifiMgr.applyEnabled(false);
+        ui.forceRedraw();
+    } else if (cmd.startsWith("wifi nap ")) {
+        int sec = cmd.substring(9).toInt();
+        if (sec < 0) sec = 0;
+        if (sec > 3600) sec = 3600;
+        settings.get().wifiNapTimeoutSec = static_cast<uint16_t>(sec);
+        settings.save();
+        Serial.printf("[WIFI] Wi-Fi Nap timeout set to %us (0=OFF)\n", static_cast<unsigned>(sec));
         ui.forceRedraw();
     } else if (cmd.equalsIgnoreCase("wifi status")) {
         DateTime dt = clockMgr.now();
@@ -308,6 +317,14 @@ void loop() {
     ui.update();
     power.syncSystemState(display.isAsleep(), display.isDimmed());
     wifiMgr.setPowerSave(power.isBatteryMode(), display.isAsleep());
+    bool netBusy = power.allowRemoteServices() || haMgr.isBusy();
+    wifiMgr.updateNapPolicy(power.isBatteryMode(), display.isAsleep(), netBusy);
+    static bool prevWifiConnected = false;
+    bool curWifiConnected = wifiMgr.isConnected();
+    if (curWifiConnected && !prevWifiConnected) {
+        haMgr.notifyTask();
+    }
+    prevWifiConnected = curWifiConnected;
     uint32_t waitMs = power.loopDelayMs();
     if (haptic.isActive() && waitMs > 10) {
         waitMs = 10;

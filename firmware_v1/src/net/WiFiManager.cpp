@@ -11,6 +11,8 @@ void WiFiManager::begin() {
 }
 
 void WiFiManager::applyEnabled(bool enabled) {
+    napEligibleSinceMs_ = 0;
+    wakingFromNap_ = false;
     if (!enabled) {
         WiFi.disconnect(true, false);
         WiFi.mode(WIFI_OFF);
@@ -41,9 +43,68 @@ void WiFiManager::setPowerSave(bool batteryMode, bool screenAsleep) {
     bool wantMaxModem = (batteryMode && screenAsleep);
     if (wantMaxModem == deepModemSleep_) return;
     deepModemSleep_ = wantMaxModem;
-    if (state_ != WiFiState::OFF && state_ != WiFiState::NO_SSID) {
+    if (state_ != WiFiState::OFF && state_ != WiFiState::NO_SSID && state_ != WiFiState::NAPPING) {
         WiFi.setSleep(deepModemSleep_ ? WIFI_PS_MAX_MODEM : WIFI_PS_MIN_MODEM);
         Serial.printf("[WIFI] Power save -> %s\n", deepModemSleep_ ? "MAX_MODEM" : "MIN_MODEM");
+    }
+}
+
+bool WiFiManager::isWakingFromNap() const {
+    if (!wakingFromNap_ || state_ != WiFiState::CONNECTING) return false;
+    return (millis() - wakeFromNapMs_) < NAP_WAKE_GRACE_MS;
+}
+
+void WiFiManager::wakeFromNap() {
+    napEligibleSinceMs_ = 0;
+    if (state_ != WiFiState::NAPPING) return;
+
+    const AppSettings& cfg = settings_.get();
+    if (!cfg.wifiEnabled || cfg.wifiSsid[0] == '\0') {
+        state_ = cfg.wifiEnabled ? WiFiState::NO_SSID : WiFiState::OFF;
+        wakingFromNap_ = false;
+        return;
+    }
+
+    wakingFromNap_ = true;
+    wakeFromNapMs_ = millis();
+    retryCount_ = 0;
+    Serial.println("[WIFI] Waking from Wi-Fi Nap -> reconnecting...");
+    startConnect();
+}
+
+void WiFiManager::updateNapPolicy(bool batteryMode, bool screenAsleep, bool networkBusy) {
+    const AppSettings& cfg = settings_.get();
+    bool napAllowed = batteryMode && screenAsleep && !networkBusy &&
+                      cfg.wifiEnabled && (cfg.wifiNapTimeoutSec > 0);
+
+    if (!napAllowed) {
+        napEligibleSinceMs_ = 0;
+        if (state_ == WiFiState::NAPPING) {
+            wakeFromNap();
+        }
+        return;
+    }
+
+    if (state_ == WiFiState::NAPPING || state_ == WiFiState::OFF ||
+        state_ == WiFiState::NO_SSID || state_ == WiFiState::CONNECTING) {
+        return;
+    }
+
+    uint32_t now = millis();
+    if (napEligibleSinceMs_ == 0) {
+        napEligibleSinceMs_ = now;
+        return;
+    }
+
+    uint32_t timeoutMs = static_cast<uint32_t>(cfg.wifiNapTimeoutSec) * 1000UL;
+    if ((now - napEligibleSinceMs_) >= timeoutMs) {
+        WiFi.disconnect(true, false);
+        WiFi.mode(WIFI_OFF);
+        state_ = WiFiState::NAPPING;
+        wakingFromNap_ = false;
+        ntpTriggered_ = false;
+        Serial.printf("[WIFI] Entering Wi-Fi Nap (OFF after %us screen-off on battery)\n",
+                      static_cast<unsigned>(cfg.wifiNapTimeoutSec));
     }
 }
 
@@ -67,7 +128,7 @@ void WiFiManager::startConnect() {
 }
 
 void WiFiManager::update() {
-    if (state_ == WiFiState::OFF || state_ == WiFiState::NO_SSID) return;
+    if (state_ == WiFiState::OFF || state_ == WiFiState::NO_SSID || state_ == WiFiState::NAPPING) return;
 
     wl_status_t wl = WiFi.status();
     uint32_t now = millis();
@@ -75,6 +136,7 @@ void WiFiManager::update() {
     if (wl == WL_CONNECTED) {
         if (state_ != WiFiState::CONNECTED) {
             state_ = WiFiState::CONNECTED;
+            wakingFromNap_ = false;
             retryCount_ = 0;
             Serial.printf("[WIFI] Connected! IP=%s RSSI=%ld dBm\n",
                           WiFi.localIP().toString().c_str(), static_cast<long>(WiFi.RSSI()));
@@ -112,6 +174,7 @@ void WiFiManager::update() {
         if ((now - connectStartMs_) >= CONNECT_TIMEOUT_MS) {
             Serial.println("[WIFI] Connect timeout.");
             state_ = WiFiState::FAILED;
+            wakingFromNap_ = false;
             lastRetryMs_ = now;
         }
         return;
@@ -159,11 +222,13 @@ const char* WiFiManager::stateShort() const {
         case WiFiState::CONNECTING: return "...";
         case WiFiState::CONNECTED:  return "OK";
         case WiFiState::FAILED:     return "ERR";
+        case WiFiState::NAPPING:    return "NAP";
         default:                    return "OFF";
     }
 }
 
 const char* WiFiManager::powerSaveLabel() const {
+    if (state_ == WiFiState::NAPPING) return "NAP (OFF)";
     if (state_ == WiFiState::OFF || state_ == WiFiState::NO_SSID) return "OFF";
     return deepModemSleep_ ? "MAX_MODEM" : "MIN_MODEM";
 }

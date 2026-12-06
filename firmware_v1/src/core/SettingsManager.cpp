@@ -25,8 +25,9 @@ bool SettingsManager::begin() {
     settings_.hapticIntensity  = prefs.getUChar("hap_int", 80);
     settings_.hapticDurationMs = prefs.getUShort("hap_dur", 45);
     settings_.clock24h         = prefs.getBool("clk24", true);
-    settings_.wifiEnabled      = prefs.getBool("wifi_en", false);
-    settings_.bleEnabled       = prefs.getBool("ble_en", false);
+    settings_.wifiEnabled       = prefs.getBool("wifi_en", false);
+    settings_.bleEnabled        = prefs.getBool("ble_en", false);
+    settings_.wifiNapTimeoutSec = prefs.getUShort("w_nap", 120);
 
     String ssid = prefs.getString("w_ssid", "");
     String pass = prefs.getString("w_pass", "");
@@ -53,6 +54,7 @@ bool SettingsManager::begin() {
     if (settings_.hapticIntensity > 100) settings_.hapticIntensity = 100;
     if (settings_.hapticDurationMs < 20) settings_.hapticDurationMs = 20;
     if (settings_.hapticDurationMs > 120) settings_.hapticDurationMs = 120;
+    if (settings_.wifiNapTimeoutSec > 3600) settings_.wifiNapTimeoutSec = 120;
     if (settings_.savedYear < 2024 || settings_.savedYear > 2099) settings_.savedYear = 2026;
     if (settings_.savedMonth < 1 || settings_.savedMonth > 12) settings_.savedMonth = 12;
     if (settings_.savedDay < 1 || settings_.savedDay > 31) settings_.savedDay = 5;
@@ -78,6 +80,7 @@ bool SettingsManager::save() {
     prefs.putBool("clk24",     settings_.clock24h);
     prefs.putBool("wifi_en",   settings_.wifiEnabled);
     prefs.putBool("ble_en",    settings_.bleEnabled);
+    prefs.putUShort("w_nap",   settings_.wifiNapTimeoutSec);
     prefs.putString("w_ssid",  settings_.wifiSsid);
     prefs.putString("w_pass",  settings_.wifiPass);
     prefs.putString("ha_url",  settings_.haUrl);

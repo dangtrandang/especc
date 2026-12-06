@@ -847,6 +847,33 @@ void HAManager::taskLoop() {
     }
 
     if (!wifiOk) {
+        if (wifi_.isNapping()) {
+            if (prevWifiOk_) {
+                xSemaphoreTake(mutex_, portMAX_DELAY);
+                state_ = HaState::IDLE;
+                lastError_ = HaError::NONE;
+                setDetailLocked("Wi-Fi ngủ tiết kiệm pin");
+                xSemaphoreGive(mutex_);
+                dataChanged_ = true;
+            }
+            prevWifiOk_ = false;
+            return;
+        }
+
+        if (wifi_.isWakingFromNap()) {
+            // Keep pending HA commands queued while Wi-Fi reconnects from Nap (up to 8s)
+            if (reqTest_ || reqReload_ || reqToggleIdx_ >= 0) {
+                xSemaphoreTake(mutex_, portMAX_DELAY);
+                state_ = HaState::CONNECTING;
+                lastError_ = HaError::NONE;
+                setDetailLocked("Đang kết nối lại Wi-Fi...");
+                xSemaphoreGive(mutex_);
+                dataChanged_ = true;
+            }
+            prevWifiOk_ = false;
+            return;
+        }
+
         if (prevWifiOk_) {
             xSemaphoreTake(mutex_, portMAX_DELAY);
             state_ = HaState::ERROR;
@@ -955,6 +982,11 @@ HaError HAManager::lastError() const {
     HaError e = lastError_;
     xSemaphoreGive(mutex_);
     return e;
+}
+
+bool HAManager::isBusy() const {
+    if (reqToggleIdx_ >= 0 || reqTest_ || reqReload_ || reqConfig_) return true;
+    return state() == HaState::BUSY;
 }
 
 bool HAManager::isWsConnected() const {
