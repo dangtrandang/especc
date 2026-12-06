@@ -200,7 +200,7 @@ Tất cả thông tin nhạy cảm (mật khẩu Wi-Fi, URL & Long-Lived Access 
 ### 6.13. Deep Sleep Power Off (Tắt nguồn sâu độc lập với Screen Off)
 * **Kiến trúc 2 tầng ngủ tách biệt (`DeepSleepManager`):**
   * **Screen Off (+ Wi-Fi Nap):** Ngủ nhanh khi tạm không dùng — giữ BLE, xoay/nhấn encoder đánh thức tức thì, Wi-Fi tự Nap sau 120s.
-  * **Deep Sleep Power Off:** Tắt nguồn sâu khi cất máy nhiều giờ/nhiều ngày — chỉ kích hoạt có chủ đích qua **`Cài đặt → Tắt nguồn (Sleep)`** (có hộp thoại xác nhận 2 bước mặc định trỏ **`Hủy`**) hoặc lệnh Serial CLI **`power off`**.
+  * **Deep Sleep Power Off:** Tắt nguồn sâu khi cất máy nhiều giờ/nhiều ngày — kích hoạt thủ công qua **`Cài đặt → Tắt nguồn (Sleep)`** (có hộp thoại xác nhận 2 bước mặc định trỏ **`Hủy`**) hoặc lệnh Serial CLI **`power off`**, và hỗ trợ tùy chọn **Auto Deep Sleep** trong **`Cài đặt → Tự tắt sâu`** (`Tắt` mặc định / `3 giờ` / `6 giờ`, lưu NVS key `"ads_hr"`, hiển thị `power.autoDeepSleepHours` trong `/api/status`). Bộ đếm `autoDeepSleepSinceMs` chỉ đếm khi `BATTERY_MODE + SCREEN_OFF` và tự reset khi có thao tác encoder, cắm USB, mở Web UI, HA đang bận, motor rung hoặc Wi-Fi đang wake từ Nap.
 * **Trình tự shutdown an toàn (`executePowerOffDeepSleep`):**
   * Dừng `ArduinoOTA`, `WebManager`, chờ `HAManager` hoàn tất tác vụ REST đang chạy (tối đa 1.5s), flush phiên pin đang chạy trong `BatteryLogger` xuống NVS.
   * Tắt `WiFi.disconnect(true, false)` + `WiFi.mode(WIFI_OFF)` (giữ nguyên cấu hình NVS) và `NimBLEDevice::deinit(false)` (kiểm tra `!NimBLEDevice::getInitialized()`).
