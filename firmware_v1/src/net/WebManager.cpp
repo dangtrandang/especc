@@ -1196,7 +1196,11 @@ void WebManager::handleStatus() {
     const SensorData& sd = sensors_.data();
 
     char pwrShort[24];
-    power_.formatShort(pwrShort, sizeof(pwrShort));
+    if (!ps.hasBatteryMonitor || ps.batteryPercent < 0) {
+        snprintf(pwrShort, sizeof(pwrShort), "%s / --%%", ps.sourceLabel);
+    } else {
+        snprintf(pwrShort, sizeof(pwrShort), "%s %d%%", ps.sourceLabel, ps.batteryPercent);
+    }
 
     char clkBuf[28];
     snprintf(clkBuf, sizeof(clkBuf), "%02u:%02u:%02u %02u/%02u/%04u",
@@ -1229,11 +1233,13 @@ void WebManager::handleStatus() {
     doc["power"]["lightSleep"]       = false;
     doc["power"]["deepSleep"]        = false;
     doc["power"]["wifiSleep"]        = wifi_.powerSaveLabel();
+    doc["power"]["wifiNapSec"]       = cfg.wifiNapTimeoutSec;
     doc["power"]["hasCurrentSensor"] = false;
     doc["power"]["webTempSec"]       = power_.remoteTempRemainingSec();
 
     String curSsid = wifi_.connectedSsid();
     doc["wifi"]["connected"] = wifi_.isConnected();
+    doc["wifi"]["napping"]   = wifi_.isNapping();
     doc["wifi"]["state"]     = wifi_.stateShort();
     doc["wifi"]["ssid"]      = curSsid.length() ? curSsid : String(cfg.wifiSsid);
     doc["wifi"]["savedSsid"] = cfg.wifiSsid;

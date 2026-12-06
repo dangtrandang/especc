@@ -92,6 +92,7 @@ private:
     uint32_t         prevIdle0Time_    = 0;
     uint32_t         prevIdle1Time_    = 0;
     bool             hasPrevCpuSample_ = false;
+    bool             cpuLoadPaused_    = false;
     int8_t           cpuLoad0_         = -1;
     int8_t           cpuLoad1_         = -1;
 };

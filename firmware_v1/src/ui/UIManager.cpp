@@ -124,6 +124,7 @@ void UIManager::useFont(TFT_eSprite& s, FontSlot slot) {
 void UIManager::notifyActivity() {
     lastActivityMs_ = millis();
     wifi_.resetRetryBackoff();
+    wifi_.wakeFromNap();
     if (display_.isAsleep()) {
         display_.wake();
         dirty_ = true;

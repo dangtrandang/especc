@@ -72,6 +72,7 @@ public:
     // Thread-safe status getters for UI, Web & CLI
     HaState state() const;
     HaError lastError() const;
+    bool    isBusy() const;
     bool    isWsConnected() const;
     void    getLastDetail(char* out, size_t outSize) const;
     bool    consumeDataChanged();

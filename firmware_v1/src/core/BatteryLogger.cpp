@@ -181,8 +181,11 @@ void BatteryLogger::checkpointActiveSession(const PowerStatus& ps, const DateTim
 
 void BatteryLogger::finishSession(const PowerStatus& ps, const DateTime& dt) {
     if (!sessionActive_) return;
-    actCurPct_ = ps.batteryPercent;
-    actCurMv_ = voltageToMv(ps.batteryVoltage);
+    // Preserve last on-battery reading instead of charger-boosted USB voltage
+    if (actCurPct_ < 0) {
+        actCurPct_ = ps.batteryPercent;
+        actCurMv_ = voltageToMv(ps.batteryVoltage);
+    }
     actDurSec_ = (millis() - sessionStartMs_) / 1000UL;
     sessionActive_ = false;
 
@@ -244,7 +247,15 @@ void BatteryLogger::recordSample(const PowerStatus& ps, const DateTime& dt, bool
 
 void BatteryLogger::update() {
     uint32_t now = millis();
-    if ((now - lastTickMs_) < 2000) return;
+    bool isScreenOffBat = power_.isBatteryMode() &&
+                          (power_.systemState() == SystemPowerState::SCREEN_OFF) &&
+                          !power_.allowRemoteServices();
+    bool modeChanged = (power_.isBatteryMode() != inBatteryMode_);
+    bool forceRefresh = modeChanged || (wasScreenOffBat_ && !isScreenOffBat);
+    wasScreenOffBat_ = isScreenOffBat;
+
+    uint32_t tickIntervalMs = isScreenOffBat ? 30000UL : 2000UL;
+    if (!forceRefresh && (now - lastTickMs_) < tickIntervalMs) return;
     lastTickMs_ = now;
 
     bool curBat = power_.isBatteryMode();

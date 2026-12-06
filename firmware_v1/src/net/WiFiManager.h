@@ -9,7 +9,8 @@ enum class WiFiState : uint8_t {
     NO_SSID,
     CONNECTING,
     CONNECTED,
-    FAILED
+    FAILED,
+    NAPPING
 };
 
 struct WiFiScanItem {
@@ -31,10 +32,14 @@ public:
     void reconnect();
     void update();
     void setPowerSave(bool batteryMode, bool screenAsleep);
+    void updateNapPolicy(bool batteryMode, bool screenAsleep, bool networkBusy);
+    void wakeFromNap();
     void resetRetryBackoff();
 
     WiFiState state() const { return state_; }
     bool isConnected() const { return state_ == WiFiState::CONNECTED; }
+    bool isNapping() const { return state_ == WiFiState::NAPPING; }
+    bool isWakingFromNap() const;
     bool isNtpSynced() const { return ntpSaved_; }
     String ipString() const;
     String connectedSsid() const;
@@ -51,14 +56,18 @@ private:
     ClockManager&    clock_;
 
     WiFiState state_ = WiFiState::OFF;
-    uint32_t  connectStartMs_ = 0;
-    uint32_t  lastRetryMs_    = 0;
-    bool      ntpTriggered_   = false;
-    bool      ntpSaved_       = false;
-    bool      batteryMode_    = false;
-    bool      deepModemSleep_ = false;
-    uint8_t   retryCount_     = 0;
+    uint32_t  connectStartMs_     = 0;
+    uint32_t  lastRetryMs_        = 0;
+    uint32_t  napEligibleSinceMs_ = 0;
+    uint32_t  wakeFromNapMs_      = 0;
+    bool      ntpTriggered_       = false;
+    bool      ntpSaved_           = false;
+    bool      batteryMode_        = false;
+    bool      deepModemSleep_     = false;
+    bool      wakingFromNap_      = false;
+    uint8_t   retryCount_         = 0;
 
     static constexpr uint32_t CONNECT_TIMEOUT_MS = 15000;
     static constexpr uint32_t RETRY_INTERVAL_MS  = 15000;
+    static constexpr uint32_t NAP_WAKE_GRACE_MS  = 8000;
 };
