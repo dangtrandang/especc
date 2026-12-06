@@ -32,7 +32,9 @@ especc/
 │       ├── drivers/             # DisplayDriver, InputManager, SensorManager, HapticManager, PowerManager
 │       ├── core/                # SettingsManager (NVS), ClockManager (RTC/NTP), CalendarManager, WallpaperManager (LittleFS/GIF)
 │       ├── net/                 # WiFiManager, BLEManager (NimBLE NUS + HID Media), HAManager (REST HTTPS)
-│       └── ui/                  # UIManager (2-tier App Icon Carousel, Full-screen Clock, Calendar, HA, Music Remote, Menu)
+│       ├── pet/                 # PetApp (Orange Cat Tamagotchi: SpriteBank RLE, AnimPlayer, PetModel, PetBrain, PetStorage, PetUI)
+│       └── ui/                  # UIManager (2-tier App Icon Carousel 5 trang, Clock, Calendar, HA, Music Remote, Pet, Menu)
+├── firmware_pet/                # Bản tham chiếu độc lập Tamagotchi MVP (artwork PNG, tools đóng gói RLE & firmware standalone)
 ├── hw_test/                     # Chương trình kiểm tra phần cứng độc lập
 └── backup/                      # Bản sao lưu 4MB flash gốc (chỉ lưu cục bộ, bỏ qua trong git)
 ```
@@ -48,8 +50,9 @@ especc/
 | **G3 – Kết nối** | Wi-Fi lưu NVS, đồng bộ giờ NTP (GMT+7), BLE (`TS-ESP32-S3`, NUS UUID, gửi/nhận + ACK) | **Wi-Fi/NTP: PASS** · **BLE RX/TX: đã kiểm thử** |
 | **G4 – Home Assistant & Web Dashboard** | `HAManager` (REST HTTPS HTTP/1.1 chunked + WSS `state_changed` qua VPS/Cloudflare TLS 1.3, catalog 128 thiết bị + chọn lọc tối đa 32 thiết bị kích hoạt lưu NVS), `WebManager` (Dashboard, OTA, Wi-Fi 2.4GHz scan & trạng thái sóng) | **PASS** *(đã kiểm chứng thực tế qua VPS/Cloudflare: `WS OK`, tải 68 thiết bị, scan 12 mạng Wi-Fi 2.4GHz)* |
 | **G5 – Hoàn thiện** | Tối ưu pin LiPo (Giai đoạn 1–3: Demand Sensors, Event HA/UI, Dim/BLE, USB/Battery Mode) | **PASS** |
+| **G6 – Thú cưng ảo (Tamagotchi)** | Orange Cat High-color Kawaii Pixel Art (`72×72`, 5 animation RLE, 5 chỉ số, Encoder + IMU 25 Hz + Haptic, NVS `"pet_v1"` + RTC offline time) tích hợp vào `firmware_v1` | **PASS** |
 
-> **Phạm vi khóa chặt:** Chưa triển khai Game câu cá, Virtual Pet, Android BLE Gateway hay điều khiển HA qua điện thoại.
+> **Phạm vi khóa chặt:** Chưa triển khai Game câu cá, Android BLE Gateway hay điều khiển HA qua điện thoại.
 
 ---
 
@@ -224,3 +227,16 @@ Tất cả thông tin nhạy cảm (mật khẩu Wi-Fi, URL & Long-Lived Access 
   * Cập nhật Card 3 (`3. Power Management`) hiển thị động trạng thái thực tế của `Auto Deep Sleep / Wi-Fi Nap`.
 * **Tab `Thiết bị → Bluetooth BLE` (`POST /api/ble`):**
   * Bổ sung nút **Quảng bá 60s** (`advertise`) và 5 nút điều khiển nhạc **BLE HID Media Keys** (`⏮ Trước`, `⏯ Phát/Dừng`, `⏭ Tiếp`, `🔉 Vol-`, `🔊 Vol+`) trực tiếp từ trình duyệt.
+
+### 6.16. Tích hợp Thú cưng ảo Orange Cat Tamagotchi (`PetApp`) vào `firmware_v1`
+* **Đồ họa & Animation Engine (`SpriteBank` + `AnimPlayer`):**
+  * Artwork mèo cam phong cách **High-color Kawaii Pixel Art** (`72×72`, 253 màu, 5 animation / 18 frame: `Idle`, `Blink`, `Happy`, `Walk` + `flipX`, `Sleep`) đóng gói **`Indexed 8-bit + PackBits RLE`** (`51.3 KB` Flash, tiết kiệm ~72.5% so với RGB565 raw) kèm bộ đệm giải mã 1 frame trên SRAM (`5.1 KB`) tránh giải mã RLE lặp lại mỗi khung hình.
+* **Mô phỏng & Hành vi (`PetModel` + `PetBrain`):**
+  * Quản lý 5 chỉ số `0–100` (`Hunger`, `Happiness`, `Energy`, `Cleanliness`, `Affection`) cập nhật theo `dt` thực tế (không phụ thuộc FPS, tiếp tục sống ở nền khi mở app khác), kèm cooldown chống spam và hành vi tự động (tự chớp mắt, đi dạo, ngủ khi cạn năng lượng).
+* **Giao diện & Tương tác phần cứng (`PetUI` + `PetApp` + `SensorManager::CLIENT_PET`):**
+  * Tích hợp thành trang thứ 5 trên **App Icon Carousel** (**Đồng hồ** ↔ **Lịch** ↔ **Home Assistant** ↔ **Điều khiển nhạc** ↔ **Thú cưng**); `Enter` vào app, `Hold` thoát về Carousel (đồng nhất toàn hệ thống), tự nhả Smooth Font (`FontSlot::NONE`) khi vẽ Pet.
+  * Thanh menu đáy 5 nút (`FEED | PET | PLAY | SLP/WKE | INFO`), `INFO` hiển thị chi tiết 5 chỉ số + pin + nhiệt độ `BMP280` on-demand; phản hồi rung Haptic phân biệt thao tác & lắc.
+  * `QMI8658C` chạy **25 Hz** qua `CLIENT_PET` (lọc nghiêng trái/phải & lắc) **chỉ khi đang mở Pet và màn hình sáng**; tự `release()` ngay khi thoát Pet, vào `DIM` hoặc `SCREEN_OFF` mà không ảnh hưởng các client khác.
+* **Lưu trữ NVS + RTC & Tài nguyên (`PetStorage`):**
+  * Dùng namespace NVS riêng `"pet_v1"` (debounce 60s + exponential backoff khi lỗi, checkpoint 15 phút) kết hợp `RTC_NOINIT_ATTR` (magic `PETS` + FNV-1a checksum) để giữ trạng thái và mô phỏng thời gian offline (clamp tối đa 24h) qua mọi đường Deep Sleep của `firmware_v1` mà không ghi đè đồng hồ `ClockManager`.
+  * **Tài nguyên sau tích hợp (`min_spiffs.csv`):** Flash **`87.1%`** (`1,712 KB / 1,966 KB`, còn trống **`~248 KB`** trên cả 2 OTA slot), RAM tĩnh **`29.6%`** (`97.1 KB`), giữ nguyên 100% Wi-Fi, BLE HID/NUS, HA REST, Web Dashboard, OTA và LittleFS Wallpaper. Giữ nguyên thư mục `firmware_pet/` làm bản tham chiếu độc lập.

@@ -65,6 +65,7 @@ void SensorManager::sleepQmi8658() {
     if (!data_.qmiReady) return;
     qmiWriteReg(0x08, 0x00); // CTRL7: Disable Accel + Gyro (low-power standby)
     qmiActive_ = false;
+    qmiUpdated_ = false;
 }
 
 void SensorManager::wakeBmp280() {
@@ -113,8 +114,12 @@ bool SensorManager::begin() {
         sleepQmi8658();
     }
 
-    lastReadMs_ = millis();
+    uint32_t now = millis();
+    lastBmpReadMs_    = now;
+    lastQmiReadMs_    = now;
+    lastSlowNotifyMs_ = now;
     dataUpdated_ = false;
+    qmiUpdated_  = false;
     return data_.bmpReady && data_.qmiReady;
 }
 
@@ -170,6 +175,17 @@ bool SensorManager::consumeDataUpdated() {
     return true;
 }
 
+bool SensorManager::consumeQmiUpdated() {
+    if (!qmiUpdated_) return false;
+    qmiUpdated_ = false;
+    return true;
+}
+
+uint32_t SensorManager::currentQmiIntervalMs() const {
+    const bool petFast = (qmiClients_ & (1UL << CLIENT_PET)) != 0;
+    return petFast ? QMI_FAST_INTERVAL_MS : READ_INTERVAL_MS;
+}
+
 void SensorManager::update() {
     uint32_t now = millis();
 
@@ -183,34 +199,44 @@ void SensorManager::update() {
     bool wantBmp = data_.bmpReady && ((bmpClients_ != 0) || bmpTempActive_);
     bool wantQmi = data_.qmiReady && ((qmiClients_ != 0) || qmiTempActive_);
 
-    bool justWoke = false;
+    bool bmpJustWoke = false;
     if (wantBmp && !bmpActive_) {
         wakeBmp280();
-        justWoke = true;
+        bmpJustWoke = true;
     } else if (!wantBmp && bmpActive_) {
         sleepBmp280();
     }
 
+    bool qmiJustWoke = false;
     if (wantQmi && !qmiActive_) {
         wakeQmi8658();
-        justWoke = true;
+        qmiJustWoke = true;
     } else if (!wantQmi && qmiActive_) {
         sleepQmi8658();
     }
 
     if (!bmpActive_ && !qmiActive_) return;
 
-    if (!justWoke && (now - lastReadMs_) < READ_INTERVAL_MS) return;
-    lastReadMs_ = now;
+    // BMP280: unchanged 1 Hz forced sampling cadence
+    if (bmpActive_ && (bmpJustWoke || (now - lastBmpReadMs_) >= READ_INTERVAL_MS)) {
+        lastBmpReadMs_ = now;
+        if (readBmp280Forced()) {
+            dataUpdated_ = true;
+            lastSlowNotifyMs_ = now;
+        }
+    }
 
-    bool updated = false;
-    if (bmpActive_) {
-        if (readBmp280Forced()) updated = true;
-    }
-    if (qmiActive_) {
-        if (readQmi8658()) updated = true;
-    }
-    if (updated) {
-        dataUpdated_ = true;
+    // QMI8658C: 25 Hz only while CLIENT_PET holds QMI; 1 Hz for all other clients
+    const uint32_t qmiInterval = currentQmiIntervalMs();
+    if (qmiActive_ && (qmiJustWoke || (now - lastQmiReadMs_) >= qmiInterval)) {
+        lastQmiReadMs_ = now;
+        if (readQmi8658()) {
+            qmiUpdated_ = true;
+            // Preserve 1 Hz dataUpdated_ cadence so existing UI Sensors screen is never flooded
+            if (qmiJustWoke || (now - lastSlowNotifyMs_) >= READ_INTERVAL_MS) {
+                dataUpdated_ = true;
+                lastSlowNotifyMs_ = now;
+            }
+        }
     }
 }

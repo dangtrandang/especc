@@ -17,6 +17,7 @@
 #include "net/BLEManager.h"
 #include "net/HAManager.h"
 #include "net/WebManager.h"
+#include "pet/PetApp.h"
 #include "ui/UIManager.h"
 
 DisplayDriver   display;
@@ -32,8 +33,9 @@ BatteryLogger    batLog(power, clockMgr);
 WiFiManager      wifiMgr(settings, clockMgr);
 BLEManager       bleMgr;
 HAManager        haMgr(settings, wifiMgr);
+PetApp           petApp(sensors, haptic, power);
 
-UIManager ui(display, sensors, haptic, power, settings, clockMgr, calendarMgr, wallMgr, batLog, wifiMgr, bleMgr, haMgr);
+UIManager ui(display, sensors, haptic, power, settings, clockMgr, calendarMgr, wallMgr, batLog, wifiMgr, bleMgr, haMgr, petApp);
 WebManager webMgr(display, sensors, haptic, power, settings, clockMgr, wallMgr, batLog, wifiMgr, bleMgr, haMgr, ui);
 
 static String cliLine;
@@ -54,8 +56,9 @@ static void executePowerOffDeepSleep(PowerOffReason reason) {
     webMgr.stop();
     haMgr.prepareForDeepSleep(1500);
 
-    // 2. Flush active battery session to NVS before cutting rails
+    // 2. Flush active battery session & pet snapshot to RTC/NVS before cutting rails
     batLog.prepareForDeepSleep();
+    petApp.prepareForDeepSleep();
 
     // 3. Shut down Wi-Fi and BLE completely (preserves NVS credentials)
     WiFi.disconnect(true, false);
@@ -290,6 +293,8 @@ void setup() {
     haptic.configure(cfg.hapticEnabled, cfg.hapticIntensity, cfg.hapticDurationMs);
     bool okInput   = input.begin();
     bool okSensors = sensors.begin();
+    // Restore Pet from RTC/NVS BEFORE ClockManager::begin() overwrites gettimeofday()
+    PetRestoreInfo petBoot = petApp.begin(boot);
     bool okClock   = clockMgr.begin(cfg.savedYear, cfg.savedMonth, cfg.savedDay,
                                     cfg.savedHour, cfg.savedMinute, 0);
     wallMgr.begin();
@@ -313,6 +318,11 @@ void setup() {
     Serial.printf("[INIT] Display: %s | Haptic: %s | Input: %s | BMP280: %s | QMI8658C: %s\n",
                   okDisplay ? "OK" : "FAIL", okHaptic ? "OK" : "FAIL", okInput ? "OK" : "FAIL",
                   sensors.isBmpReady() ? "OK" : "FAIL", sensors.isQmiReady() ? "OK" : "FAIL");
+    Serial.printf("[INIT] PetApp: Restore=%s | Offline=%lus(used=%lus) | NVS#%lu\n",
+                  petBoot.restoredFromRtc ? "RTC" : (petBoot.restoredFromNvs ? "NVS" : "DEFAULT"),
+                  static_cast<unsigned long>(petBoot.offlineSecRaw),
+                  static_cast<unsigned long>(petBoot.offlineSecUsed),
+                  static_cast<unsigned long>(petBoot.nvsSaveCount));
     printCliHelp();
 
     ui.begin();
@@ -325,6 +335,7 @@ void loop() {
     sensors.update();
     power.update();
     batLog.update();
+    petApp.updateBackground(millis());
     wifiMgr.update();
     bleMgr.update();
     webMgr.update();
@@ -412,6 +423,9 @@ void loop() {
     }
 
     uint32_t waitMs = power.loopDelayMs();
+    if (petApp.isActive() && !display.isAsleep() && waitMs > 20) {
+        waitMs = 20;
+    }
     if (haptic.isActive() && waitMs > 10) {
         waitMs = 10;
     }
