@@ -30,6 +30,8 @@ public:
     void applyEnabled(bool enabled);
     void reconnect();
     void update();
+    void setPowerSave(bool batteryMode, bool screenAsleep);
+    void resetRetryBackoff();
 
     WiFiState state() const { return state_; }
     bool isConnected() const { return state_ == WiFiState::CONNECTED; }
@@ -52,6 +54,9 @@ private:
     uint32_t  lastRetryMs_    = 0;
     bool      ntpTriggered_   = false;
     bool      ntpSaved_       = false;
+    bool      batteryMode_    = false;
+    bool      deepModemSleep_ = false;
+    uint8_t   retryCount_     = 0;
 
     static constexpr uint32_t CONNECT_TIMEOUT_MS = 15000;
     static constexpr uint32_t RETRY_INTERVAL_MS  = 15000;

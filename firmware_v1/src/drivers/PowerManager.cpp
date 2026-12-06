@@ -22,18 +22,115 @@ bool PowerManager::begin() {
     lastSofNum_ = readUsbSofFrame();
     lastSofCheckMs_ = millis();
     usbConnected_ = (lastSofNum_ != 0);
+    powerMode_ = usbConnected_ ? PowerMode::USB_MODE : PowerMode::BATTERY_MODE;
+    appliedCpuMhz_ = getCpuFrequencyMhz();
     return true;
 }
 
 void PowerManager::update() {
     uint32_t now = millis();
+
+    if (remoteTempActive_ && static_cast<int32_t>(now - remoteTempUntil_) >= 0) {
+        remoteTempActive_ = false;
+        Serial.println("[POWER] Manual Web/OTA 5-min window expired -> OFF.");
+    }
+
     if ((now - lastSofCheckMs_) < 500) return;
     lastSofCheckMs_ = now;
 
     uint32_t curSof = readUsbSofFrame();
     // USB host sends SOF every 1ms; if frame index advanced, USB-C is actively connected
-    usbConnected_ = (curSof != lastSofNum_);
+    bool rawUsb = (curSof != lastSofNum_);
     lastSofNum_ = curSof;
+    usbConnected_ = rawUsb;
+
+    // Debounce PowerMode transition (3 consecutive 500ms samples = 1.5s)
+    PowerMode targetMode = rawUsb ? PowerMode::USB_MODE : PowerMode::BATTERY_MODE;
+    if (targetMode != powerMode_) {
+        usbDebounceCnt_++;
+        if (usbDebounceCnt_ >= 3) {
+            powerMode_ = targetMode;
+            usbDebounceCnt_ = 0;
+            Serial.printf("[POWER] Switched to %s\n", modeLabel());
+        }
+    } else {
+        usbDebounceCnt_ = 0;
+    }
+}
+
+void PowerManager::applyCpuFrequency(uint32_t targetMhz) {
+    if (targetMhz < 80) targetMhz = 80; // Never drop below 80MHz (Wi-Fi & BLE require APB >= 80MHz)
+    if (appliedCpuMhz_ == targetMhz) return;
+    if (setCpuFrequencyMhz(targetMhz)) {
+        appliedCpuMhz_ = getCpuFrequencyMhz();
+        Serial.printf("[POWER] CPU frequency set to %lu MHz (%s/%s)\n",
+                      static_cast<unsigned long>(appliedCpuMhz_), modeLabel(), stateLabel());
+    }
+}
+
+void PowerManager::syncSystemState(bool screenAsleep, bool screenDimmed) {
+    if (screenAsleep) {
+        sysState_ = SystemPowerState::SCREEN_OFF;
+    } else if (screenDimmed) {
+        sysState_ = SystemPowerState::DIM;
+    } else {
+        sysState_ = SystemPowerState::ACTIVE;
+    }
+
+    // Phase 3 safe CPU policy: 240 MHz on USB, 160 MHz on Battery
+    uint32_t targetMhz = (powerMode_ == PowerMode::USB_MODE) ? 240 : 160;
+    applyCpuFrequency(targetMhz);
+}
+
+uint32_t PowerManager::loopDelayMs() const {
+    if (powerMode_ == PowerMode::USB_MODE) return 2;
+    switch (sysState_) {
+        case SystemPowerState::ACTIVE:     return 2;
+        case SystemPowerState::DIM:        return 10;
+        case SystemPowerState::SCREEN_OFF: return 25;
+        default:                           return 2;
+    }
+}
+
+uint32_t PowerManager::currentCpuMhz() const {
+    return getCpuFrequencyMhz();
+}
+
+const char* PowerManager::modeLabel() const {
+    return (powerMode_ == PowerMode::USB_MODE) ? "USB_MODE" : "BATTERY_MODE";
+}
+
+const char* PowerManager::stateLabel() const {
+    switch (sysState_) {
+        case SystemPowerState::ACTIVE:     return "ACTIVE";
+        case SystemPowerState::DIM:        return "DIM";
+        case SystemPowerState::SCREEN_OFF: return "SCREEN_OFF";
+        default:                           return "ACTIVE";
+    }
+}
+
+bool PowerManager::allowRemoteServices() const {
+    return (powerMode_ == PowerMode::USB_MODE) || remoteTempActive_;
+}
+
+void PowerManager::enableRemoteServicesTemp(uint32_t durationMs) {
+    if (durationMs == 0) durationMs = REMOTE_TEMP_DEFAULT_MS;
+    remoteTempActive_ = true;
+    remoteTempUntil_ = millis() + durationMs;
+    Serial.printf("[POWER] Manual Web/OTA enabled for %lus (Battery Mode).\n",
+                  static_cast<unsigned long>(durationMs / 1000UL));
+}
+
+void PowerManager::disableRemoteServicesTemp() {
+    remoteTempActive_ = false;
+    remoteTempUntil_ = 0;
+    Serial.println("[POWER] Manual Web/OTA disabled.");
+}
+
+uint32_t PowerManager::remoteTempRemainingSec() const {
+    if (!remoteTempActive_) return 0;
+    int32_t rem = static_cast<int32_t>(remoteTempUntil_ - millis());
+    return (rem > 0) ? static_cast<uint32_t>((rem + 999) / 1000) : 0;
 }
 
 bool PowerManager::probeI2cFuelGauge() {

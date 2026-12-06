@@ -47,7 +47,7 @@ especc/
 | **G2 – Giao diện** | Đồng hồ, 4 Wallpaper, Lịch tháng, Trang cảm biến, Menu, Cài đặt & Chỉnh đồng hồ lưu NVS | **PASS** |
 | **G3 – Kết nối** | Wi-Fi lưu NVS, đồng bộ giờ NTP (GMT+7), BLE (`TS-ESP32-S3`, NUS UUID, gửi/nhận + ACK) | **Wi-Fi/NTP: PASS** · **BLE RX/TX: đã kiểm thử** |
 | **G4 – Home Assistant & Web Dashboard** | `HAManager` (REST HTTPS HTTP/1.1 chunked + WSS `state_changed` qua VPS/Cloudflare TLS 1.3, catalog 128 thiết bị + chọn lọc tối đa 32 thiết bị kích hoạt lưu NVS), `WebManager` (Dashboard, OTA, Wi-Fi 2.4GHz scan & trạng thái sóng) | **PASS** *(đã kiểm chứng thực tế qua VPS/Cloudflare: `WS OK`, tải 68 thiết bị, scan 12 mạng Wi-Fi 2.4GHz)* |
-| **G5 – Hoàn thiện** | Tối ưu pin LiPo, kiểm thử dài hạn | Chưa triển khai |
+| **G5 – Hoàn thiện** | Tối ưu pin LiPo (Giai đoạn 1–3: Demand Sensors, Event HA/UI, Dim/BLE, USB/Battery Mode) | **PASS** |
 
 > **Phạm vi khóa chặt:** Chưa triển khai Game câu cá, Virtual Pet, Android BLE Gateway hay điều khiển HA qua điện thoại.
 
@@ -167,3 +167,7 @@ Tất cả thông tin nhạy cảm (mật khẩu Wi-Fi, URL & Long-Lived Access 
 * **Display Dim & BLE tiết kiệm pin (Giai đoạn 2):**
   * Thêm bước giảm sáng (`DisplayDriver::dim(20%)`) và tạm dừng GIF ở nửa thời gian timeout (`timeout ≥ 10s`) trước khi tắt hẳn `ST7789 SLPIN`.
   * `BLEManager` tách mục đích sử dụng (`USE_HID_MEDIA`, `USE_APP_COMM`, `USE_MANUAL`), hạ TX power từ `+6 dBm` xuống **`0 dBm`**, giãn advertising interval (`200–400 ms`), giới hạn cửa sổ quảng bá **60 giây** rồi tự chuyển sang `STANDBY`, và tối ưu connection params (`30–60 ms`, `slave latency = 4`).
+* **USB Mode vs Battery Mode (Giai đoạn 3):**
+  * `PowerManager` tự phân biệt `USB_MODE` và `BATTERY_MODE` (debounce `1.5s` theo USB SOF): cắm USB chạy `240 MHz` + Web/OTA luôn bật; chạy pin hạ CPU xuống **`160 MHz`**, giãn nhịp `loop()` (`10 ms` khi `DIM`, `25 ms` khi `SCREEN_OFF`), vẫn giữ ngắt cứng Encoder đánh thức tức thì.
+  * `WiFiManager` bật `WIFI_PS_MAX_MODEM` khi màn hình tắt trên pin (giữ kết nối AP cho HA phản hồi tức thì) và thêm retry backoff (`15s → 60s → 300s`) khi mất sóng.
+  * Tự động dừng `WebServer` và `ArduinoOTA` khi rút cáp USB; bổ sung mục **`Web UI (5 phút)`** ngay trong màn hình `Cài đặt` (và CLI `web temp`, `power status`) để bật tạm Web Dashboard/OTA 5 phút khi đang chạy pin mà không cần cắm USB.

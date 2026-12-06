@@ -157,7 +157,7 @@ private:
     int8_t settingsIndex_  = 0;
     int8_t settingsScroll_ = 0;
     bool   settingsEditing_ = false;
-    static constexpr int8_t SETTINGS_COUNT = 11;
+    static constexpr int8_t SETTINGS_COUNT = 12;
 
     // Clock edit state
     DateTime editDt_ = {};

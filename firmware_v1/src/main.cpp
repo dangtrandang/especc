@@ -49,6 +49,8 @@ static void printCliHelp() {
     Serial.println("  ha reload               : Reload filtered entity list");
     Serial.println("  ha toggle <idx>         : Toggle entity by index");
     Serial.println("  power scan              : Scan I2C fuel gauge & ADC1 pins for battery");
+    Serial.println("  power status            : Show USB/Battery mode, CPU MHz, state, sensors");
+    Serial.println("  web temp                : Enable Web/OTA for 5 minutes in Battery Mode");
     Serial.println("  screen sleep | wake     : Sleep or wake ST7789 display");
 }
 
@@ -170,6 +172,21 @@ static void handleCliCommand(String cmd) {
         haMgr.requestToggle(idx);
     } else if (cmd.equalsIgnoreCase("power scan")) {
         power.scanBatteryHardware();
+    } else if (cmd.equalsIgnoreCase("power status")) {
+        char pwrBuf[24];
+        power.formatShort(pwrBuf, sizeof(pwrBuf));
+        Serial.printf("[POWER] Mode=%s State=%s CPU=%luMHz Bat=(%s) Web/OTA=%s(rem=%lus) BMP=%s QMI=%s BLE=%s\n",
+                      power.modeLabel(), power.stateLabel(),
+                      static_cast<unsigned long>(power.currentCpuMhz()),
+                      pwrBuf,
+                      power.allowRemoteServices() ? "ON" : "OFF",
+                      static_cast<unsigned long>(power.remoteTempRemainingSec()),
+                      sensors.isBmpActive() ? "ON" : "SLEEP",
+                      sensors.isQmiActive() ? "ON" : "SLEEP",
+                      bleMgr.stateShort());
+    } else if (cmd.equalsIgnoreCase("web temp")) {
+        power.enableRemoteServicesTemp(PowerManager::REMOTE_TEMP_DEFAULT_MS);
+        ui.forceRedraw();
     } else if (cmd.equalsIgnoreCase("screen sleep")) {
         display.sleep();
     } else if (cmd.equalsIgnoreCase("screen wake")) {
@@ -250,7 +267,7 @@ void loop() {
     wifiMgr.update();
     bleMgr.update();
     webMgr.update();
-    if (wifiMgr.isConnected()) {
+    if (wifiMgr.isConnected() && power.allowRemoteServices()) {
         if (!otaStarted) {
             ArduinoOTA.setHostname("TS-ESP32-S3");
             ArduinoOTA.begin();
@@ -285,5 +302,7 @@ void loop() {
     }
 
     ui.update();
-    delay(2);
+    power.syncSystemState(display.isAsleep(), display.isDimmed());
+    wifiMgr.setPowerSave(power.isBatteryMode(), display.isAsleep());
+    delay(power.loopDelayMs());
 }

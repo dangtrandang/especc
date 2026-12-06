@@ -36,6 +36,21 @@ void WiFiManager::reconnect() {
     }
 }
 
+void WiFiManager::setPowerSave(bool batteryMode, bool screenAsleep) {
+    batteryMode_ = batteryMode;
+    bool wantMaxModem = (batteryMode && screenAsleep);
+    if (wantMaxModem == deepModemSleep_) return;
+    deepModemSleep_ = wantMaxModem;
+    if (state_ != WiFiState::OFF && state_ != WiFiState::NO_SSID) {
+        WiFi.setSleep(deepModemSleep_ ? WIFI_PS_MAX_MODEM : WIFI_PS_MIN_MODEM);
+        Serial.printf("[WIFI] Power save -> %s\n", deepModemSleep_ ? "MAX_MODEM" : "MIN_MODEM");
+    }
+}
+
+void WiFiManager::resetRetryBackoff() {
+    retryCount_ = 0;
+}
+
 void WiFiManager::startConnect() {
     const AppSettings& cfg = settings_.get();
     if (cfg.wifiSsid[0] == '\0') {
@@ -43,6 +58,7 @@ void WiFiManager::startConnect() {
         return;
     }
     WiFi.mode(WIFI_STA);
+    WiFi.setSleep(deepModemSleep_ ? WIFI_PS_MAX_MODEM : WIFI_PS_MIN_MODEM);
     WiFi.begin(cfg.wifiSsid, cfg.wifiPass);
     state_ = WiFiState::CONNECTING;
     connectStartMs_ = millis();
@@ -59,6 +75,7 @@ void WiFiManager::update() {
     if (wl == WL_CONNECTED) {
         if (state_ != WiFiState::CONNECTED) {
             state_ = WiFiState::CONNECTED;
+            retryCount_ = 0;
             Serial.printf("[WIFI] Connected! IP=%s RSSI=%ld dBm\n",
                           WiFi.localIP().toString().c_str(), static_cast<long>(WiFi.RSSI()));
         }
@@ -101,7 +118,13 @@ void WiFiManager::update() {
     }
 
     if (state_ == WiFiState::FAILED) {
-        if ((now - lastRetryMs_) >= RETRY_INTERVAL_MS) {
+        uint32_t backoffMs = RETRY_INTERVAL_MS;
+        if (batteryMode_) {
+            if (retryCount_ == 1) backoffMs = 60000;
+            else if (retryCount_ >= 2) backoffMs = 300000;
+        }
+        if ((now - lastRetryMs_) >= backoffMs) {
+            if (retryCount_ < 10) retryCount_++;
             startConnect();
         }
     }

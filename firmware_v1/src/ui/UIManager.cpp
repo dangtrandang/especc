@@ -121,6 +121,7 @@ void UIManager::useFont(TFT_eSprite& s, FontSlot slot) {
 
 void UIManager::notifyActivity() {
     lastActivityMs_ = millis();
+    wifi_.resetRetryBackoff();
     if (display_.isAsleep()) {
         display_.wake();
         dirty_ = true;
@@ -523,6 +524,15 @@ void UIManager::handleSettingsInput(InputEvent ev) {
         } else if (ev == InputEvent::PRESS) {
             if (settingsIndex_ == 10) {
                 enterClockSet();
+                haptic_.confirm();
+            } else if (settingsIndex_ == 11) {
+                if (!power_.isUsbMode()) {
+                    if (power_.remoteTempRemainingSec() > 0) {
+                        power_.disableRemoteServicesTemp();
+                    } else {
+                        power_.enableRemoteServicesTemp(PowerManager::REMOTE_TEMP_DEFAULT_MS);
+                    }
+                }
                 haptic_.confirm();
             } else {
                 settingsEditing_ = true;
@@ -1423,7 +1433,8 @@ void UIManager::drawSettings(TFT_eSprite& s) {
         "Độ dài rung",
         "Bật Wi-Fi",
         "Bật BLE",
-        "Chỉnh ngày giờ"
+        "Chỉnh ngày giờ",
+        "Web UI (5 phút)"
     };
 
     constexpr int visible = 4;
@@ -1457,6 +1468,20 @@ void UIManager::drawSettings(TFT_eSprite& s) {
             case 8: snprintf(val, sizeof(val), "%s", cfg.wifiEnabled ? "Bật" : "Tắt"); break;
             case 9: snprintf(val, sizeof(val), "%s", cfg.bleEnabled ? "Bật" : "Tắt"); break;
             case 10: snprintf(val, sizeof(val), "Mở →"); break;
+            case 11:
+                if (power_.isUsbMode()) {
+                    snprintf(val, sizeof(val), "USB (Bật)");
+                } else {
+                    uint32_t rem = power_.remoteTempRemainingSec();
+                    if (rem > 0) {
+                        snprintf(val, sizeof(val), "%lum%02lus",
+                                 static_cast<unsigned long>(rem / 60UL),
+                                 static_cast<unsigned long>(rem % 60UL));
+                    } else {
+                        snprintf(val, sizeof(val), "Tắt (Bấm)");
+                    }
+                }
+                break;
         }
         s.setTextDatum(MR_DATUM);
         s.setTextColor(sel ? TFT_YELLOW : COL_ACCENT, bg, false);

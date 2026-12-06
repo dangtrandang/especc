@@ -976,17 +976,20 @@ void WebManager::registerRoutes() {
 }
 
 void WebManager::update() {
-    if (wifi_.isConnected()) {
+    bool shouldRun = wifi_.isConnected() && power_.allowRemoteServices();
+    if (shouldRun) {
         if (!running_) {
             server_.begin();
             running_ = true;
-            Serial.printf("[WEB] Dashboard + OTA running at http://%s/\n", wifi_.ipString().c_str());
+            Serial.printf("[WEB] Dashboard + OTA running at http://%s/ (%s)\n",
+                          wifi_.ipString().c_str(), power_.modeLabel());
         }
         server_.handleClient();
     } else if (running_) {
         server_.stop();
         running_ = false;
-        Serial.println("[WEB] Stopped (Wi-Fi disconnected)");
+        Serial.printf("[WEB] Stopped (%s)\n",
+                      wifi_.isConnected() ? "Battery Mode" : "Wi-Fi disconnected");
     }
 }
 
@@ -1022,6 +1025,10 @@ void WebManager::handleStatus() {
     doc["power"]["voltage"]      = isnan(ps.batteryVoltage) ? 0.0f : ps.batteryVoltage;
     doc["power"]["percent"]      = ps.batteryPercent;
     doc["power"]["label"]        = pwrShort;
+    doc["power"]["mode"]         = power_.modeLabel();
+    doc["power"]["state"]        = power_.stateLabel();
+    doc["power"]["cpuMhz"]       = power_.currentCpuMhz();
+    doc["power"]["webTempSec"]   = power_.remoteTempRemainingSec();
 
     String curSsid = wifi_.connectedSsid();
     doc["wifi"]["connected"] = wifi_.isConnected();
