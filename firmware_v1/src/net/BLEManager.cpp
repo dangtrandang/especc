@@ -135,7 +135,16 @@ void BLEManager::shutdownForDeepSleep() {
     stopBleStack();
     if (initialized_) {
         delay(20);
-        NimBLEDevice::deinit(true);
+        // NimBLEDevice::deinit(bool) returns void in NimBLE-Arduino 1.4.3.
+        // Use clearAll=false so NimBLE stops host + BT controller without deleting
+        // static callback objects (&gServerCb / &gRxCb in .bss).
+        NimBLEDevice::deinit(false);
+        bool ok = !NimBLEDevice::getInitialized();
+        if (ok) {
+            Serial.println("[BLE] NimBLE deinit(false) OK.");
+        } else {
+            Serial.println("[BLE] ERROR: NimBLE deinit(false) failed (stack still initialized)!");
+        }
         initialized_ = false;
         gServer = nullptr;
         gTxChar = nullptr;
