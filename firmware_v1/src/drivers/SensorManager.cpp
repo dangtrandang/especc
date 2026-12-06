@@ -118,6 +118,16 @@ bool SensorManager::begin() {
     return data_.bmpReady && data_.qmiReady;
 }
 
+void SensorManager::prepareForDeepSleep() {
+    bmpClients_ = 0;
+    qmiClients_ = 0;
+    bmpTempActive_ = false;
+    qmiTempActive_ = false;
+    sleepQmi8658();
+    sleepBmp280();
+    Wire.end();
+}
+
 void SensorManager::acquire(uint8_t clientId, uint8_t sensorMask) {
     if (clientId >= 32) return;
     uint32_t bit = (1UL << clientId);

@@ -1177,10 +1177,16 @@ void WebManager::update() {
         }
         server_.handleClient();
     } else if (running_) {
-        server_.stop();
-        running_ = false;
+        stop();
         Serial.printf("[WEB] Stopped (%s)\n",
                       wifi_.isConnected() ? "Battery Mode" : "Wi-Fi disconnected");
+    }
+}
+
+void WebManager::stop() {
+    if (running_) {
+        server_.stop();
+        running_ = false;
     }
 }
 

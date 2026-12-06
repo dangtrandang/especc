@@ -16,6 +16,7 @@ class InputManager {
 public:
     bool begin();
     InputEvent poll();
+    void prepareForDeepSleep();
 
     // Event-driven wait: blocks calling task until an encoder detent / button edge
     // notification arrives from ISR or maxWaitMs elapses.

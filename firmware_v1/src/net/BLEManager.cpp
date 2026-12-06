@@ -131,6 +131,20 @@ void BLEManager::stopBleStack() {
     Serial.println("[BLE] Disabled (OFF)");
 }
 
+void BLEManager::shutdownForDeepSleep() {
+    stopBleStack();
+    if (initialized_) {
+        delay(20);
+        NimBLEDevice::deinit(true);
+        initialized_ = false;
+        gServer = nullptr;
+        gTxChar = nullptr;
+        gRxChar = nullptr;
+        gHid = nullptr;
+        gMediaInput = nullptr;
+    }
+}
+
 void BLEManager::setEnabled(bool enabled) {
     if (enabled == enabled_ && ((enabled && state_ != BleState::OFF) || (!enabled && state_ == BleState::OFF))) {
         return;

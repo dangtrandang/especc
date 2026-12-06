@@ -22,6 +22,7 @@ public:
     void undim();
     void sleep();
     void wake();
+    void prepareForDeepSleep();
     bool isDimmed() const { return dimmed_; }
     bool isAsleep() const { return asleep_; }
 

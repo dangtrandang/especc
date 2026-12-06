@@ -291,6 +291,14 @@ void BatteryLogger::update() {
     }
 }
 
+void BatteryLogger::prepareForDeepSleep() {
+    if (!sessionActive_) return;
+    // Flush active battery session to NVS using preserved on-battery SOC/mV
+    PowerStatus ps = power_.readStatus();
+    DateTime dt = clock_.now();
+    finishSession(ps, dt);
+}
+
 ActiveBatterySession BatteryLogger::activeSession() const {
     ActiveBatterySession out;
     out.active = sessionActive_;

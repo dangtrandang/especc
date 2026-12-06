@@ -51,6 +51,7 @@ public:
 
     void begin();
     void onConfigUpdated();
+    void prepareForDeepSleep(uint32_t timeoutMs = 1500);
 
     // Non-blocking requests processed by background FreeRTOS task
     void requestTest();
@@ -134,6 +135,7 @@ private:
     volatile bool reqConfig_    = false;
     volatile int  reqToggleIdx_ = -1;
 
-    volatile bool dataChanged_ = false;
-    volatile bool wsUpdated_   = false;
+    volatile bool dataChanged_  = false;
+    volatile bool wsUpdated_    = false;
+    volatile bool shuttingDown_ = false;
 };

@@ -28,6 +28,7 @@ public:
 
     bool begin();
     void update();
+    void prepareForDeepSleep();
 
     // Persistent demand API: client holds sensors active until released
     void acquire(uint8_t clientId, uint8_t sensorMask);

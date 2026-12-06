@@ -64,6 +64,7 @@ public:
 
     void begin();
     void update();
+    void prepareForDeepSleep();
     void clearHistory();
 
     ActiveBatterySession activeSession() const;
