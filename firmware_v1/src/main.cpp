@@ -288,6 +288,10 @@ void loop() {
             Serial.println("[OTA] ArduinoOTA ready (hostname: TS-ESP32-S3)");
         }
         ArduinoOTA.handle();
+    } else if (otaStarted) {
+        ArduinoOTA.end();
+        otaStarted = false;
+        Serial.println("[OTA] ArduinoOTA stopped.");
     }
     pollSerialCli();
 

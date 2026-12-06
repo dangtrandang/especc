@@ -76,6 +76,7 @@ Tất cả thông tin nhạy cảm (mật khẩu Wi-Fi, URL & Long-Lived Access 
 | `help` | Hiển thị danh sách lệnh |
 | `wifi set <ssid>\|<pass>` | Lưu SSID/Password (hỗ trợ SSID có dấu cách) vào NVS và kết nối |
 | `wifi on` / `wifi off` / `wifi status` | Bật/tắt và xem trạng thái Wi-Fi, IP, RSSI, NTP |
+| `wifi nap <sec>` | Đặt thời gian chờ vào Wi-Fi Nap khi chạy pin + tắt màn (`0 = TẮT`, mặc định `120s`) |
 | `ntp sync` | Kích hoạt đồng bộ giờ NTP (GMT+7) |
 | `ble on` / `ble off` / `ble status` | Bật/tắt và xem trạng thái BLE (`TS-ESP32-S3`) |
 | `ble send <payload>` | Gửi `CMD#<seq>:<payload>` sang điện thoại và chờ `ACK` |
@@ -181,3 +182,16 @@ Tất cả thông tin nhạy cảm (mật khẩu Wi-Fi, URL & Long-Lived Access 
   * Gom 4 card rõ ràng trên 1 trang responsive: **Battery** (`%`, `V`, ước tính `mA` ADC, biểu đồ SVG, bảng ngày & phiên), **CPU & Memory** (xung CPU thực tế `MHz`, **CPU Load thật Core 0 / Core 1** đo bằng FreeRTOS `uxTaskGetSystemState()`, Free Heap / Min Free Heap, Uptime), **Power Management** (`USB_MODE`/`BATTERY_MODE`, `ACTIVE`/`DIM`/`SCREEN_OFF`, Wi-Fi Modem Sleep, BLE, cảm biến, Light/Deep Sleep) và **Power Control** (khung điều khiển CPU/Power Profile cho giai đoạn sau).
 * **Xem nhanh trên màn hình mạch (`Menu nhanh → Hệ thống & Pin`, ngang hàng Cảm biến & Wi-Fi/BLE):**
   * Giao diện **2 trang** (xoay encoder lật trang `1/2 ↔ 2/2`): Trang 1 hiển thị thanh tiến trình pin, `%`, `V`, phiên hiện tại/gần nhất & tổng ngày; Trang 2 hiển thị xung CPU, thanh **CPU Load Core 0 / Core 1**, RAM Free/Min và trạng thái Wi-Fi/BLE/Sleep.
+
+### 6.12. Power Tier 1, Tier 1.1 & Wi-Fi Nap (Tối ưu hoạt động nền trên Arduino-ESP32 3.1.1)
+* **Encoder hoàn toàn hướng sự kiện (`InputManager` + `main.cpp`):**
+  * Gắn ngắt `CHANGE` cho nút nhấn `ENC_SW` (`GPIO 16`) bên cạnh `ENC_CLK`/`ENC_DT` (`GPIO 18/17`); ISR chỉ cập nhật bước xoay / cờ cạnh và gửi `vTaskNotifyGiveFromISR()` (không xử lý UI hay debounce trong ISR).
+  * Thay `delay()` trong `loop()` bằng `input.waitForEvent()`, giảm nhịp đánh thức `loopTask` ở `BATTERY_MODE + SCREEN_OFF` từ **40 Hz (`25 ms`) xuống 4 Hz (`250 ms`)** nhưng vẫn đánh thức tức thì khi xoay hoặc nhấn encoder.
+* **Giảm tác vụ định kỳ khi `BATTERY_MODE + SCREEN_OFF` (Tier 1.1):**
+  * `PowerManager`: tạm dừng `updateCpuLoad()` (`uxTaskGetSystemState`) khi màn hình tắt và Web UI tắt, đặt `-1` (`--` / `Đang đo...`) tránh số liệu cũ và chỉ lấy mốc baseline mới khi thức dậy / cắm USB / mở Web UI.
+  * `BatteryLogger`: giãn chu kỳ đọc ADC từ **2 giây → 30 giây** khi `BATTERY_MODE + SCREEN_OFF`, tự refresh ngay khi thức màn hình, bật Web UI hoặc chuyển đổi nguồn USB ↔ Pin (`modeChanged`).
+  * `WebManager`: loại bỏ lần đọc ADC trùng trong `GET /api/status`.
+* **Wi-Fi Nap (`WiFiManager` + `HAManager`):**
+  * Sau khoảng chờ cấu hình được (`wifiNapTimeoutSec`, mặc định **120 giây**, lưu NVS key `"w_nap"`, chỉnh qua CLI `wifi nap <sec>`, `0 = TẮT`) ở trạng thái `BATTERY_MODE + SCREEN_OFF` và không bận mạng (`!allowRemoteServices()` và `!haMgr.isBusy()`), chuyển sang `WiFiState::NAPPING` (`WiFi.disconnect(true, false)` + `WiFi.mode(WIFI_OFF)`, giữ nguyên cấu hình Wi-Fi và BLE).
+  * Xoay/nhấn encoder, cắm USB hoặc bật `Web UI (5 phút)` lập tức gọi `wakeFromNap()` kết nối lại Wi-Fi; `HAManager` giữ lệnh toggle đang chờ trong cửa sổ kết nối lại (`8s`) và tự thực thi ngay khi `WL_CONNECTED`.
+  * `ArduinoOTA` tự dừng sạch (`ArduinoOTA.end()`) khi mất Wi-Fi / vào Nap và khởi tạo lại UDP/mDNS khi Wi-Fi + `allowRemoteServices()` sẵn sàng trở lại.
