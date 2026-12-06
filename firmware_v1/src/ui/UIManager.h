@@ -10,6 +10,7 @@
 #include "core/ClockManager.h"
 #include "core/CalendarManager.h"
 #include "core/WallpaperManager.h"
+#include "core/BatteryLogger.h"
 #include "net/WiFiManager.h"
 #include "net/BLEManager.h"
 #include "net/HAManager.h"
@@ -31,7 +32,8 @@ enum class ScreenId : uint8_t {
     SENSORS,
     CONNECT,
     SETTINGS,
-    CLOCK_SET
+    CLOCK_SET,
+    BATTERY_INFO
 };
 
 class UIManager {
@@ -44,6 +46,7 @@ public:
               ClockManager& clock,
               CalendarManager& calendar,
               WallpaperManager& wallpaper,
+              BatteryLogger& batLog,
               WiFiManager& wifi,
               BLEManager& ble,
               HAManager& ha);
@@ -86,6 +89,7 @@ private:
     void drawConnect(TFT_eSprite& s);
     void drawSettings(TFT_eSprite& s);
     void drawClockSet(TFT_eSprite& s);
+    void drawBatteryInfo(TFT_eSprite& s);
 
     void openQuickMenu();
     void handleHomeInput(InputEvent ev);
@@ -98,6 +102,7 @@ private:
     void handleConnectInput(InputEvent ev);
     void handleSettingsInput(InputEvent ev);
     void handleClockSetInput(InputEvent ev);
+    void handleBatteryInfoInput(InputEvent ev);
 
     void applySettingsLive();
     void enterClockSet();
@@ -111,6 +116,7 @@ private:
     ClockManager&     clock_;
     CalendarManager&  calendar_;
     WallpaperManager& wallpaper_;
+    BatteryLogger&    batLog_;
     WiFiManager&      wifi_;
     BLEManager&      ble_;
     HAManager&       ha_;
@@ -157,7 +163,7 @@ private:
     int8_t settingsIndex_  = 0;
     int8_t settingsScroll_ = 0;
     bool   settingsEditing_ = false;
-    static constexpr int8_t SETTINGS_COUNT = 12;
+    static constexpr int8_t SETTINGS_COUNT = 13;
 
     // Clock edit state
     DateTime editDt_ = {};

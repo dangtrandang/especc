@@ -31,7 +31,7 @@ WiFiManager      wifiMgr(settings, clockMgr);
 BLEManager       bleMgr;
 HAManager        haMgr(settings, wifiMgr);
 
-UIManager ui(display, sensors, haptic, power, settings, clockMgr, calendarMgr, wallMgr, wifiMgr, bleMgr, haMgr);
+UIManager ui(display, sensors, haptic, power, settings, clockMgr, calendarMgr, wallMgr, batLog, wifiMgr, bleMgr, haMgr);
 WebManager webMgr(display, sensors, haptic, power, settings, clockMgr, wallMgr, batLog, wifiMgr, bleMgr, haMgr, ui);
 
 static String cliLine;

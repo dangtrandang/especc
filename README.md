@@ -179,3 +179,5 @@ Tất cả thông tin nhạy cảm (mật khẩu Wi-Fi, URL & Long-Lived Access 
   * Lấy mẫu điện áp/% pin mỗi **5 phút** vào ring buffer RAM (`96` điểm ≈ 8 giờ) để vẽ biểu đồ.
 * **Web Dashboard — Tab `Pin & Thống kê` (`GET /api/battery`, `POST /api/battery/clear`):**
   * Hiển thị dung lượng còn lại (`%`), điện áp (`V`), thời gian chạy pin phiên hiện tại, ước tính thời gian còn lại, dòng tiêu thụ trung bình ước tính (`mA` trên pin LiPo 450mAh qua ADC), biểu đồ lịch sử SVG, bảng thống kê theo ngày và lịch sử từng phiên.
+* **Xem nhanh trên màn hình mạch (`Menu → Cài đặt → Thông tin pin`):**
+  * Hiển thị trực tiếp `%` pin, điện áp (`V`), chế độ (`USB` / `Chạy pin`, CPU MHz), thời lượng + dòng TB ước tính của phiên hiện tại (hoặc phiên gần nhất) và tổng thời gian chạy pin trong ngày.

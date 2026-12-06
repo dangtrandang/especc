@@ -80,6 +80,7 @@ UIManager::UIManager(DisplayDriver& display,
                      ClockManager& clock,
                      CalendarManager& calendar,
                      WallpaperManager& wallpaper,
+                     BatteryLogger& batLog,
                      WiFiManager& wifi,
                      BLEManager& ble,
                      HAManager& ha)
@@ -91,6 +92,7 @@ UIManager::UIManager(DisplayDriver& display,
       clock_(clock),
       calendar_(calendar),
       wallpaper_(wallpaper),
+      batLog_(batLog),
       wifi_(wifi),
       ble_(ble),
       ha_(ha) {}
@@ -194,6 +196,9 @@ void UIManager::handleInput(InputEvent ev) {
         case ScreenId::CLOCK_SET:
             handleClockSetInput(ev);
             break;
+        case ScreenId::BATTERY_INFO:
+            handleBatteryInfoInput(ev);
+            break;
     }
     dirty_ = true;
 }
@@ -256,7 +261,7 @@ void UIManager::update() {
         if (sensors_.consumeDataUpdated()) {
             dirty_ = true;
         }
-    } else if (screen_ == ScreenId::CONNECT) {
+    } else if (screen_ == ScreenId::CONNECT || screen_ == ScreenId::BATTERY_INFO) {
         if ((now - lastPeriodicDrawMs_) >= 2000) {
             dirty_ = true;
         }
@@ -534,6 +539,9 @@ void UIManager::handleSettingsInput(InputEvent ev) {
                     }
                 }
                 haptic_.confirm();
+            } else if (settingsIndex_ == 12) {
+                screen_ = ScreenId::BATTERY_INFO;
+                haptic_.confirm();
             } else {
                 settingsEditing_ = true;
                 haptic_.click();
@@ -690,6 +698,13 @@ void UIManager::handleClockSetInput(InputEvent ev) {
     }
 }
 
+void UIManager::handleBatteryInfoInput(InputEvent ev) {
+    if (ev == InputEvent::PRESS || ev == InputEvent::LONG_PRESS) {
+        screen_ = ScreenId::SETTINGS;
+        haptic_.click();
+    }
+}
+
 // ==================== RENDERERS & ICONS ====================
 
 void UIManager::render() {
@@ -707,6 +722,7 @@ void UIManager::render() {
         case ScreenId::CONNECT:         drawConnect(s);        break;
         case ScreenId::SETTINGS:        drawSettings(s);       break;
         case ScreenId::CLOCK_SET:       drawClockSet(s);       break;
+        case ScreenId::BATTERY_INFO:    drawBatteryInfo(s);    break;
     }
     display_.pushCanvas();
 }
@@ -1434,7 +1450,8 @@ void UIManager::drawSettings(TFT_eSprite& s) {
         "Bật Wi-Fi",
         "Bật BLE",
         "Chỉnh ngày giờ",
-        "Web UI (5 phút)"
+        "Web UI (5 phút)",
+        "Thông tin pin"
     };
 
     constexpr int visible = 4;
@@ -1482,10 +1499,99 @@ void UIManager::drawSettings(TFT_eSprite& s) {
                     }
                 }
                 break;
+            case 12: snprintf(val, sizeof(val), "Xem →"); break;
         }
         s.setTextDatum(MR_DATUM);
         s.setTextColor(sel ? TFT_YELLOW : COL_ACCENT, bg, false);
         s.drawString(val, DisplayDriver::WIDTH - 12, y + 12);
+    }
+}
+
+void UIManager::drawBatteryInfo(TFT_eSprite& s) {
+    s.fillSprite(COL_BG_DARK);
+    s.fillRect(0, 0, DisplayDriver::WIDTH, 22, COL_BAR_BG);
+    useFont(s, FontSlot::VN16);
+    s.setTextDatum(ML_DATUM);
+    s.setTextColor(COL_ACCENT, COL_BAR_BG, false);
+    s.drawString("Thông tin pin", 8, 12);
+    useFont(s, FontSlot::VN14);
+    s.setTextDatum(MR_DATUM);
+    s.setTextColor(COL_MUTED, COL_BAR_BG, false);
+    s.drawString("Bấm:Quay lại", DisplayDriver::WIDTH - 6, 12);
+
+    PowerStatus ps = power_.readStatus();
+    ActiveBatterySession act = batLog_.activeSession();
+    char buf[64];
+
+    // Card 1: Current Battery & Power Mode
+    s.fillRoundRect(6, 27, DisplayDriver::WIDTH - 12, 42, 6, COL_CARD_BG);
+    s.setTextDatum(ML_DATUM);
+    if (ps.hasBatteryMonitor) {
+        snprintf(buf, sizeof(buf), "Pin: %d%% (%.2fV)", ps.batteryPercent, ps.batteryVoltage);
+        s.setTextColor((ps.batteryPercent <= 20) ? COL_SUNDAY : COL_GREEN_SOFT, COL_CARD_BG, false);
+    } else {
+        snprintf(buf, sizeof(buf), "Nguồn: %s", ps.sourceLabel);
+        s.setTextColor(TFT_WHITE, COL_CARD_BG, false);
+    }
+    s.drawString(buf, 12, 39);
+
+    snprintf(buf, sizeof(buf), "%s · CPU %luMHz",
+             power_.isUsbMode() ? "USB" : "Chạy pin",
+             static_cast<unsigned long>(power_.currentCpuMhz()));
+    s.setTextColor(COL_MUTED, COL_CARD_BG, false);
+    s.drawString(buf, 12, 57);
+
+    // Card 2: Active Session / Last Session & Daily Total
+    s.fillRoundRect(6, 74, DisplayDriver::WIDTH - 12, 55, 6, COL_CARD_BG);
+    if (act.active) {
+        uint32_t h = act.durationSec / 3600UL;
+        uint32_t m = (act.durationSec % 3600UL) / 60UL;
+        snprintf(buf, sizeof(buf), "Phiên này: %lug %lup (%d→%d%%)",
+                 static_cast<unsigned long>(h), static_cast<unsigned long>(m),
+                 act.startPct, act.curPct);
+        s.setTextColor(TFT_WHITE, COL_CARD_BG, false);
+        s.drawString(buf, 12, 87);
+
+        if (act.avgMaEst >= 1.0f && act.remainSecEst > 0) {
+            uint32_t rh = act.remainSecEst / 3600UL;
+            uint32_t rm = (act.remainSecEst % 3600UL) / 60UL;
+            snprintf(buf, sizeof(buf), "~%.0fmA · Còn ~%lug %lup",
+                     act.avgMaEst, static_cast<unsigned long>(rh), static_cast<unsigned long>(rm));
+        } else {
+            snprintf(buf, sizeof(buf), "Đang thu thập ước tính...");
+        }
+        s.setTextColor(TFT_CYAN, COL_CARD_BG, false);
+        s.drawString(buf, 12, 104);
+    } else {
+        BatterySession last;
+        if (batLog_.getSession(0, last)) {
+            uint32_t h = last.durationSec / 3600UL;
+            uint32_t m = (last.durationSec % 3600UL) / 60UL;
+            snprintf(buf, sizeof(buf), "Phiên gần nhất: %lug %lup",
+                     static_cast<unsigned long>(h), static_cast<unsigned long>(m));
+            s.setTextColor(TFT_WHITE, COL_CARD_BG, false);
+            s.drawString(buf, 12, 87);
+            snprintf(buf, sizeof(buf), "%d%%→%d%% · ~%umA",
+                     last.startPct, last.endPct, static_cast<unsigned>(last.avgMaEst));
+            s.setTextColor(TFT_CYAN, COL_CARD_BG, false);
+            s.drawString(buf, 12, 104);
+        } else {
+            s.setTextColor(TFT_WHITE, COL_CARD_BG, false);
+            s.drawString("Đang cắm USB (chưa có phiên)", 12, 89);
+            s.setTextColor(COL_MUTED, COL_CARD_BG, false);
+            s.drawString("Rút USB để bắt đầu log pin", 12, 106);
+        }
+    }
+
+    DailyBatteryStat day0;
+    if (batLog_.getDay(0, day0)) {
+        uint32_t dh = day0.totalBatterySec / 3600UL;
+        uint32_t dm = (day0.totalBatterySec % 3600UL) / 60UL;
+        snprintf(buf, sizeof(buf), "Ngày %02u/%02u: %lug %lup (%u phiên)",
+                 day0.day, day0.month, static_cast<unsigned long>(dh),
+                 static_cast<unsigned long>(dm), day0.sessionCount);
+        s.setTextColor(COL_MUTED, COL_CARD_BG, false);
+        s.drawString(buf, 12, 120);
     }
 }
 
