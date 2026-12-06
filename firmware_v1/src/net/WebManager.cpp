@@ -1238,8 +1238,9 @@ void WebManager::handleStatus() {
     doc["power"]["cpuProfile"]       = power_.cpuProfileLabel();
     doc["power"]["lightSleep"]       = false;
     doc["power"]["deepSleep"]        = false;
-    doc["power"]["wifiSleep"]        = wifi_.powerSaveLabel();
-    doc["power"]["wifiNapSec"]       = cfg.wifiNapTimeoutSec;
+    doc["power"]["wifiSleep"]          = wifi_.powerSaveLabel();
+    doc["power"]["wifiNapSec"]         = cfg.wifiNapTimeoutSec;
+    doc["power"]["autoDeepSleepHours"] = cfg.autoDeepSleepHours;
     doc["power"]["hasCurrentSensor"] = false;
     doc["power"]["webTempSec"]       = power_.remoteTempRemainingSec();
 

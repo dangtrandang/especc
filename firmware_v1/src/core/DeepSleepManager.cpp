@@ -68,7 +68,7 @@ namespace {
         if (j.magic != JOURNAL_MAGIC) return false;
         if (j.version != JOURNAL_VERSION) return false;
         if (j.size != sizeof(RtcPowerOffJournal)) return false;
-        if (j.reason > static_cast<uint8_t>(PowerOffReason::SERIAL_CLI)) return false;
+        if (j.reason > static_cast<uint8_t>(PowerOffReason::AUTO_IDLE)) return false;
         if (j.wasOnBattery > 1) return false;
         return j.checksum == computeJournalChecksum(j);
     }
@@ -257,6 +257,7 @@ const char* DeepSleepManager::reasonLabel(PowerOffReason reason) {
     switch (reason) {
         case PowerOffReason::USER_MENU:  return "USER_MENU";
         case PowerOffReason::SERIAL_CLI: return "SERIAL_CLI";
+        case PowerOffReason::AUTO_IDLE:  return "AUTO_IDLE";
         default:                         return "NONE";
     }
 }

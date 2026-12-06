@@ -13,7 +13,8 @@ struct AppSettings {
     bool     clock24h         = true;
     bool     wifiEnabled      = false;
     bool     bleEnabled       = false;
-    uint16_t wifiNapTimeoutSec = 120;  // 0=OFF, 60, 120, 300 seconds (Battery + Screen Off)
+    uint16_t wifiNapTimeoutSec  = 120; // 0=OFF, 60, 120, 300 seconds (Battery + Screen Off)
+    uint8_t  autoDeepSleepHours = 0;   // 0=OFF, 3, 6 hours (Battery + Screen Off idle)
 
     // Wi-Fi credentials stored in NVS
     char     wifiSsid[33]     = "";

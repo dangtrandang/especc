@@ -58,6 +58,7 @@ public:
     void forceRedraw() { dirty_ = true; }
     void notifyActivity();
     bool consumePowerOffRequest();
+    uint32_t lastActivityMs() const { return lastActivityMs_; }
 
     ScreenId currentScreen() const { return screen_; }
 
@@ -170,7 +171,7 @@ private:
     int8_t settingsIndex_  = 0;
     int8_t settingsScroll_ = 0;
     bool   settingsEditing_ = false;
-    static constexpr int8_t SETTINGS_COUNT = 13;
+    static constexpr int8_t SETTINGS_COUNT = 14;
 
     // Power-off confirmation dialog state (default false = Cancel selected)
     bool   powerOffConfirmYes_ = false;
