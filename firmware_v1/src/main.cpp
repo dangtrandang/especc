@@ -364,6 +364,9 @@ void loop() {
     if (ev != InputEvent::NONE) {
         ui.handleInput(ev);
     }
+    if (ui.consumePowerOffRequest()) {
+        executePowerOffDeepSleep(PowerOffReason::USER_MENU);
+    }
 
     ui.update();
     power.syncSystemState(display.isAsleep(), display.isDimmed());
