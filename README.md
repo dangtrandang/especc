@@ -189,7 +189,7 @@ Tất cả thông tin nhạy cảm (mật khẩu Wi-Fi, URL & Long-Lived Access 
   * Thay `delay()` trong `loop()` bằng `input.waitForEvent()`, giảm nhịp đánh thức `loopTask` ở `BATTERY_MODE + SCREEN_OFF` từ **40 Hz (`25 ms`) xuống 4 Hz (`250 ms`)** nhưng vẫn đánh thức tức thì khi xoay hoặc nhấn encoder.
 * **Giảm tác vụ định kỳ khi `BATTERY_MODE + SCREEN_OFF` (Tier 1.1):**
   * `PowerManager`: tạm dừng `updateCpuLoad()` (`uxTaskGetSystemState`) khi màn hình tắt và Web UI tắt, đặt `-1` (`--` / `Đang đo...`) tránh số liệu cũ và chỉ lấy mốc baseline mới khi thức dậy / cắm USB / mở Web UI.
-  * `BatteryLogger`: giãn chu kỳ đọc ADC từ **2 giây → 30 giây** khi `BATTERY_MODE + SCREEN_OFF`, tự refresh ngay khi thức màn hình, bật Web UI hoặc chuyển đổi nguồn USB ↔ Pin (`modeChanged`).
+  * `BatteryLogger`: giãn chu kỳ đọc ADC từ **2 giây → 30 giây** khi `BATTERY_MODE + SCREEN_OFF`, tự refresh ngay khi thức màn hình, bật Web UI hoặc chuyển đổi nguồn USB ↔ Pin (`modeChanged`), và giữ nguyên mức `%`/`mV` cuối lúc chạy pin trong `finishSession()` (không bị ghi đè bởi điện áp tăng khi cắm sạc USB).
   * `WebManager`: loại bỏ lần đọc ADC trùng trong `GET /api/status`.
 * **Wi-Fi Nap (`WiFiManager` + `HAManager`):**
   * Sau khoảng chờ cấu hình được (`wifiNapTimeoutSec`, mặc định **120 giây**, lưu NVS key `"w_nap"`, chỉnh qua CLI `wifi nap <sec>`, `0 = TẮT`) ở trạng thái `BATTERY_MODE + SCREEN_OFF` và không bận mạng (`!allowRemoteServices()` và `!haMgr.isBusy()`), chuyển sang `WiFiState::NAPPING` (`WiFi.disconnect(true, false)` + `WiFi.mode(WIFI_OFF)`, giữ nguyên cấu hình Wi-Fi và BLE).
