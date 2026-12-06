@@ -44,6 +44,12 @@ public:
     uint32_t         currentCpuMhz() const;
     const char*      modeLabel() const;
     const char*      stateLabel() const;
+    const char*      cpuProfileLabel() const { return "AUTO"; }
+
+    // Real FreeRTOS per-core CPU load (0..100%, or -1 before first 2s sample)
+    int8_t           cpuLoadCore0() const { return cpuLoad0_; }
+    int8_t           cpuLoadCore1() const { return cpuLoad1_; }
+    int8_t           cpuLoadAvg() const;
 
     // Web Dashboard & OTA gate (always on in USB Mode; manual 5-min window in Battery Mode)
     bool     allowRemoteServices() const;
@@ -62,6 +68,7 @@ private:
     bool   readMax17048(float& outV, int8_t& outPct) const;
     static int8_t voltageToPercent(float v);
     void   applyCpuFrequency(uint32_t targetMhz);
+    void   updateCpuLoad();
 
     bool     hasMax17048_   = false;
     int      batAdcPin_     = -1;
@@ -78,4 +85,13 @@ private:
     uint32_t         appliedCpuMhz_    = 240;
     bool             remoteTempActive_ = false;
     uint32_t         remoteTempUntil_  = 0;
+
+    // FreeRTOS runtime stats tracking for real CPU load %
+    uint32_t         lastCpuSampleMs_  = 0;
+    uint32_t         prevTotalRunTime_ = 0;
+    uint32_t         prevIdle0Time_    = 0;
+    uint32_t         prevIdle1Time_    = 0;
+    bool             hasPrevCpuSample_ = false;
+    int8_t           cpuLoad0_         = -1;
+    int8_t           cpuLoad1_         = -1;
 };

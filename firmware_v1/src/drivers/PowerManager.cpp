@@ -2,6 +2,9 @@
 #include "board_pins.h"
 #include <Wire.h>
 #include <stdio.h>
+#include <string.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 #include <soc/usb_serial_jtag_reg.h>
 
 namespace {
@@ -33,6 +36,11 @@ void PowerManager::update() {
     if (remoteTempActive_ && static_cast<int32_t>(now - remoteTempUntil_) >= 0) {
         remoteTempActive_ = false;
         Serial.println("[POWER] Manual Web/OTA 5-min window expired -> OFF.");
+    }
+
+    if ((now - lastCpuSampleMs_) >= 2000) {
+        lastCpuSampleMs_ = now;
+        updateCpuLoad();
     }
 
     if ((now - lastSofCheckMs_) < 500) return;
@@ -94,6 +102,63 @@ uint32_t PowerManager::loopDelayMs() const {
 
 uint32_t PowerManager::currentCpuMhz() const {
     return getCpuFrequencyMhz();
+}
+
+int8_t PowerManager::cpuLoadAvg() const {
+    if (cpuLoad0_ < 0 || cpuLoad1_ < 0) return -1;
+    return static_cast<int8_t>((static_cast<int>(cpuLoad0_) + static_cast<int>(cpuLoad1_) + 1) / 2);
+}
+
+void PowerManager::updateCpuLoad() {
+#if defined(configGENERATE_RUN_TIME_STATS) && (configGENERATE_RUN_TIME_STATS == 1)
+    UBaseType_t nTasks = uxTaskGetNumberOfTasks();
+    if (nTasks == 0 || nTasks > 48) return;
+
+    TaskStatus_t* arr = static_cast<TaskStatus_t*>(malloc(nTasks * sizeof(TaskStatus_t)));
+    if (!arr) return;
+
+    uint32_t totalRunTime = 0;
+    UBaseType_t got = uxTaskGetSystemState(arr, nTasks, &totalRunTime);
+    uint32_t idle0 = 0;
+    uint32_t idle1 = 0;
+    bool found0 = false;
+    bool found1 = false;
+
+    for (UBaseType_t i = 0; i < got; ++i) {
+        const char* nm = arr[i].pcTaskName;
+        if (nm && strcmp(nm, "IDLE0") == 0) {
+            idle0 = arr[i].ulRunTimeCounter;
+            found0 = true;
+        } else if (nm && strcmp(nm, "IDLE1") == 0) {
+            idle1 = arr[i].ulRunTimeCounter;
+            found1 = true;
+        }
+    }
+    free(arr);
+
+    if (!found0 || !found1) return;
+
+    if (hasPrevCpuSample_) {
+        uint32_t dTotal = totalRunTime - prevTotalRunTime_;
+        if (dTotal > 0) {
+            uint32_t dIdle0 = idle0 - prevIdle0Time_;
+            uint32_t dIdle1 = idle1 - prevIdle1Time_;
+            int l0 = 100 - static_cast<int>((static_cast<uint64_t>(dIdle0) * 100ULL) / dTotal);
+            int l1 = 100 - static_cast<int>((static_cast<uint64_t>(dIdle1) * 100ULL) / dTotal);
+            if (l0 < 0) l0 = 0;
+            if (l0 > 100) l0 = 100;
+            if (l1 < 0) l1 = 0;
+            if (l1 > 100) l1 = 100;
+            cpuLoad0_ = static_cast<int8_t>(l0);
+            cpuLoad1_ = static_cast<int8_t>(l1);
+        }
+    }
+
+    prevTotalRunTime_ = totalRunTime;
+    prevIdle0Time_    = idle0;
+    prevIdle1Time_    = idle1;
+    hasPrevCpuSample_ = true;
+#endif
 }
 
 const char* PowerManager::modeLabel() const {

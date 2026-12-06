@@ -142,7 +142,10 @@ private:
     // Menu state
     int8_t menuIndex_  = 0;
     int8_t menuScroll_ = 0;
-    static constexpr int8_t MENU_COUNT = 4;
+    static constexpr int8_t MENU_COUNT = 5;
+
+    // System & Power screen page (0 = Battery & Sessions, 1 = CPU, RAM & Power)
+    int8_t  sysPowerPage_ = 0;
 
     // Sensors screen state (0=BMP280, 1=QMI8658C; both OFF by default)
     int8_t  sensorSel_    = 0;
@@ -163,7 +166,7 @@ private:
     int8_t settingsIndex_  = 0;
     int8_t settingsScroll_ = 0;
     bool   settingsEditing_ = false;
-    static constexpr int8_t SETTINGS_COUNT = 13;
+    static constexpr int8_t SETTINGS_COUNT = 12;
 
     // Clock edit state
     DateTime editDt_ = {};

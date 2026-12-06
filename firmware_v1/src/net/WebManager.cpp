@@ -165,7 +165,7 @@ input[type=range]{width:100%;accent-color:var(--ac);cursor:pointer}
     <button data-tab="overview" class="act" onclick="go('overview')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Tổng quan</button>
     <button data-tab="ha" onclick="go('ha')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg>Home Assistant</button>
     <button data-tab="sensors" onclick="go('sensors')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/></svg>Cảm biến</button>
-    <button data-tab="battery" onclick="go('battery')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="18" height="10" rx="2"/><line x1="22" y1="11" x2="22" y2="13"/></svg>Pin &amp; Thống kê</button>
+    <button data-tab="battery" onclick="go('battery')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="18" height="10" rx="2"/><line x1="22" y1="11" x2="22" y2="13"/></svg>System &amp; Power</button>
     <button data-tab="device" onclick="go('device')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></svg>Thiết bị</button>
     <button data-tab="settings" onclick="go('settings')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Cài đặt</button>
   </nav>
@@ -324,38 +324,77 @@ input[type=range]{width:100%;accent-color:var(--ac);cursor:pointer}
     </div>
   </section>
 
-  <!-- 3B. BATTERY STATISTICS -->
+  <!-- 3B. SYSTEM & POWER -->
   <section id="sec-battery" class="sec">
-    <div class="grid3" style="margin-bottom:16px">
-      <div class="metric"><div class="metric-l">Dung lượng còn lại</div><div class="metric-v"><span id="bPct">--</span><span class="metric-u">%</span></div><div class="mut" id="bModeSub" style="margin-top:4px">--</div></div>
-      <div class="metric"><div class="metric-l">Điện áp pin</div><div class="metric-v"><span id="bVolt">--</span><span class="metric-u">V</span></div><div class="mut" id="bStateSub" style="margin-top:4px">--</div></div>
-      <div class="metric"><div class="metric-l">Dòng tiêu thụ TB (ước tính)</div><div class="metric-v"><span id="bMa">--</span><span class="metric-u">mA</span></div><div class="mut" style="margin-top:4px">Pin LiPo 450mAh (ước tính ADC)</div></div>
-    </div>
-    <div class="grid2" style="margin-bottom:16px">
-      <div class="metric"><div class="metric-l">Thời gian chạy pin (phiên hiện tại)</div><div class="metric-v" style="font-size:22px" id="bCurDur">Đang cắm USB</div><div class="mut" id="bCurInfo" style="margin-top:4px">--</div></div>
-      <div class="metric"><div class="metric-l">Ước tính thời gian còn lại</div><div class="metric-v" style="font-size:22px" id="bRem">--</div><div class="mut" style="margin-top:4px">Cần chạy pin ≥ 2 phút và sụt ≥ 1% để ước tính</div></div>
-    </div>
-
+    <!-- CARD 1: BATTERY -->
     <div class="card">
       <div class="card-h">
-        <div><div class="card-t">Biểu đồ lịch sử pin (mỗi 5 phút)</div><div class="card-s">Hiển thị tối đa 8 giờ gần nhất (RAM)</div></div>
-        <div style="display:flex;gap:8px">
+        <div><div class="card-t">1. Battery</div><div class="card-s">Theo dõi pin LiPo 450mAh · Cảm biến dòng phần cứng: Không hỗ trợ (mA &amp; thời gian còn lại là ước tính ADC)</div></div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <span id="bChargePill" class="pill">--</span>
           <button class="btn sm" onclick="loadBattery(true)">Làm mới</button>
           <button class="btn sm err" onclick="clearBattery()">Xóa lịch sử</button>
         </div>
       </div>
-      <div id="bChart" class="chart-box"><div class="mut">Đang tải dữ liệu...</div></div>
-      <div class="mut" style="margin-top:8px">Lưu ý: Phần trăm, dòng mA và thời gian còn lại được ước tính từ đường cong điện áp LiPo 450mAh qua ADC (chưa có cảm biến dòng phần cứng).</div>
+      <div class="grid3" style="margin-bottom:12px">
+        <div class="metric"><div class="metric-l">Dung lượng còn lại</div><div class="metric-v"><span id="bPct">--</span><span class="metric-u">%</span></div><div class="mut" id="bModeSub" style="margin-top:4px">--</div></div>
+        <div class="metric"><div class="metric-l">Điện áp pin</div><div class="metric-v"><span id="bVolt">--</span><span class="metric-u">V</span></div><div class="mut" id="bStateSub" style="margin-top:4px">--</div></div>
+        <div class="metric"><div class="metric-l">Dòng TB ước tính (ADC)</div><div class="metric-v"><span id="bMa">--</span><span class="metric-u">mA</span></div><div class="mut" style="margin-top:4px">Không có cảm biến dòng phần cứng</div></div>
+      </div>
+      <div class="grid2" style="margin-bottom:14px">
+        <div class="metric"><div class="metric-l">Thời gian sử dụng (phiên hiện tại)</div><div class="metric-v" style="font-size:20px" id="bCurDur">Đang dùng USB</div><div class="mut" id="bCurInfo" style="margin-top:4px">--</div></div>
+        <div class="metric"><div class="metric-l">Ước tính thời gian còn lại</div><div class="metric-v" style="font-size:20px" id="bRem">--</div><div class="mut" style="margin-top:4px">Cần chạy pin ≥ 2 phút và sụt ≥ 1% để tính</div></div>
+      </div>
+      <div id="bChart" class="chart-box"><div class="mut">Đang tải biểu đồ lịch sử pin...</div></div>
     </div>
 
-    <div class="card">
-      <div class="card-h"><div><div class="card-t">Thống kê theo ngày (NVS)</div><div class="card-s">Tổng thời gian chạy bằng pin mỗi ngày (lưu tối đa 7 ngày)</div></div></div>
-      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Ngày</th><th>Tổng chạy pin</th><th>Số phiên</th><th>% tiêu hao</th><th>Dòng TB ước tính</th></tr></thead><tbody id="bDays"><tr><td colspan="5" class="mut">Chưa có dữ liệu</td></tr></tbody></table></div>
+    <!-- CARD 2 & 3: CPU & MEMORY + POWER MANAGEMENT -->
+    <div class="grid2" style="margin-bottom:16px">
+      <div class="card">
+        <div class="card-h"><div><div class="card-t">2. CPU &amp; Memory</div><div class="card-s">Đo thực tế từ FreeRTOS Runtime Stats &amp; Heap</div></div><span id="spCpuPill" class="pill ac">-- MHz</span></div>
+        <div class="kv"><span class="kv-l">CPU Frequency thực tế</span><span class="kv-v" id="spCpuMhz">--</span></div>
+        <div class="kv"><span class="kv-l">CPU Load trung bình</span><span class="kv-v" id="spCpuAvg">--</span></div>
+        <div class="axis"><div class="axis-h"><span>Core 0 (Wi-Fi / BLE / HA)</span><b id="spC0Val">--</b></div><div class="bar-bg"><div id="spC0Bar" class="bar-f" style="width:0%"></div></div></div>
+        <div class="axis"><div class="axis-h"><span>Core 1 (UI / Loop / Web)</span><b id="spC1Val">--</b></div><div class="bar-bg"><div id="spC1Bar" class="bar-f" style="width:0%;background:var(--ok)"></div></div></div>
+        <div class="kv"><span class="kv-l">Free Heap</span><span class="kv-v" id="spFreeHeap">--</span></div>
+        <div class="kv"><span class="kv-l">Minimum Free Heap</span><span class="kv-v" id="spMinHeap">--</span></div>
+        <div class="kv"><span class="kv-l">Uptime</span><span class="kv-v" id="spUptime">--</span></div>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><div><div class="card-t">3. Power Management</div><div class="card-s">Trạng thái nguồn, chế độ ngủ và ngoại vi</div></div><span id="spModePill" class="pill">--</span></div>
+        <div class="kv"><span class="kv-l">Power Profile</span><span class="kv-v" id="spMode">--</span></div>
+        <div class="kv"><span class="kv-l">Power State</span><span class="kv-v" id="spState">--</span></div>
+        <div class="kv"><span class="kv-l">CPU Profile</span><span class="kv-v" id="spCpuProf">AUTO</span></div>
+        <div class="kv"><span class="kv-l">Light Sleep / Deep Sleep</span><span class="kv-v" id="spSleep">Tắt / Không bật</span></div>
+        <div class="kv"><span class="kv-l">Wi-Fi Power Save</span><span class="kv-v" id="spWifiPs">--</span></div>
+        <div class="kv"><span class="kv-l">Bluetooth BLE</span><span class="kv-v" id="spBleSt">--</span></div>
+        <div class="kv"><span class="kv-l">Cảm biến (BMP280 / QMI8658C)</span><span class="kv-v" id="spSensSt">--</span></div>
+      </div>
     </div>
 
+    <!-- CARD 4: POWER CONTROL (FUTURE-READY) -->
     <div class="card">
-      <div class="card-h"><div><div class="card-t">Lịch sử từng phiên (Rút sạc → Cắm sạc)</div><div class="card-s">Lưu tự động các phiên chạy pin ≥ 1 phút vào NVS (tối đa 12 phiên)</div></div></div>
-      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Ngày</th><th>Khung giờ</th><th>Thời lượng</th><th>Pin</th><th>Điện áp</th><th>Dòng TB ước tính</th></tr></thead><tbody id="bSess"><tr><td colspan="6" class="mut">Chưa có phiên hoàn tất</td></tr></tbody></table></div>
+      <div class="card-h">
+        <div><div class="card-t">4. Power Control &amp; Runtime</div><div class="card-s">Cấu hình hiện hành · Khung điều khiển CPU / Power Profile dành cho nâng cấp tiếp theo (không bật Deep Sleep)</div></div>
+        <span class="pill">Chỉ xem (Auto)</span>
+      </div>
+      <div class="grid2">
+        <div class="field"><label>CPU Profile (khóa — GĐ nâng cấp sau)</label><select disabled><option selected>AUTO (USB 240MHz · Pin 160MHz)</option><option>240 MHz (Hiệu năng)</option><option>160 MHz (Cân bằng)</option><option>80 MHz (Tiết kiệm)</option></select></div>
+        <div class="field"><label>Power Profile (khóa — GĐ nâng cấp sau)</label><select disabled><option selected>AUTO (Tự chuyển theo cáp USB)</option><option>Performance</option><option>Eco Battery</option></select></div>
+      </div>
+    </div>
+
+    <!-- RUNTIME HISTORY TABLES -->
+    <div class="grid2">
+      <div class="card">
+        <div class="card-h"><div><div class="card-t">Thống kê theo ngày (NVS)</div><div class="card-s">Tổng thời gian chạy pin mỗi ngày (7 ngày gần nhất)</div></div></div>
+        <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Ngày</th><th>Chạy pin</th><th>Phiên</th><th>Tiêu hao</th><th>Dòng TB</th></tr></thead><tbody id="bDays"><tr><td colspan="5" class="mut">Chưa có dữ liệu</td></tr></tbody></table></div>
+      </div>
+      <div class="card">
+        <div class="card-h"><div><div class="card-t">Lịch sử từng phiên (Rút → Cắm sạc)</div><div class="card-s">Lưu tự động các phiên ≥ 1 phút (12 phiên gần nhất)</div></div></div>
+        <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Ngày</th><th>Giờ</th><th>Thời lượng</th><th>Pin</th><th>Dòng TB</th></tr></thead><tbody id="bSess"><tr><td colspan="5" class="mut">Chưa có phiên hoàn tất</td></tr></tbody></table></div>
+      </div>
     </div>
   </section>
 
@@ -492,7 +531,7 @@ input[type=range]{width:100%;accent-color:var(--ac);cursor:pointer}
   <button data-tab="overview" class="act" onclick="go('overview')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Tổng quan</button>
   <button data-tab="ha" onclick="go('ha')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg>HA</button>
   <button data-tab="sensors" onclick="go('sensors')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/></svg>Cảm biến</button>
-  <button data-tab="battery" onclick="go('battery')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="18" height="10" rx="2"/><line x1="22" y1="11" x2="22" y2="13"/></svg>Pin</button>
+  <button data-tab="battery" onclick="go('battery')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="18" height="10" rx="2"/><line x1="22" y1="11" x2="22" y2="13"/></svg>System</button>
   <button data-tab="device" onclick="go('device')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></svg>Thiết bị</button>
   <button data-tab="settings" onclick="go('settings')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Cài đặt</button>
 </nav>
@@ -503,7 +542,7 @@ input[type=range]{width:100%;accent-color:var(--ac);cursor:pointer}
 <script>
 const g=id=>document.getElementById(id);
 const esc=s=>String(s||'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
-const TITLES={overview:'Tổng quan',ha:'Home Assistant',sensors:'Cảm biến',battery:'Pin & Thống kê',device:'Thiết bị',settings:'Cài đặt'};
+const TITLES={overview:'Tổng quan',ha:'Home Assistant',sensors:'Cảm biến',battery:'System & Power',device:'Thiết bị',settings:'Cài đặt'};
 let curTab='overview', busy=false, otaRunning=false, catLoaded=false, dragging=false, dragIdx=-1;
 let haCatalog=[], haPicked=new Set(), haActive=[], haDomFilter='all', toastTimer=null;
 let wallImgObj=null, wallIsGif=false, wallRawFile=null;
@@ -588,7 +627,7 @@ async function loadBattery(showToast){
       return `<tr><td>${esc(x.date)}</td><td><b>${fmtDur(x.totalSec)}</b></td><td>${x.sessions}</td><td>-${x.dropPct}%</td><td>${ma==='--'?'--':('~'+ma+' mA')}</td></tr>`;
     }).join(''):'<tr><td colspan="5" class="mut">Chưa có dữ liệu thống kê theo ngày</td></tr>';
     const sess=d.sessions||[];
-    g('bSess').innerHTML=sess.length?sess.map(s=>`<tr><td>${esc(s.date)}</td><td>${esc(s.start)} → ${esc(s.end)}</td><td><b>${fmtDur(s.durationSec)}</b></td><td>${s.startPct}% → ${s.endPct}%</td><td>${(s.startMv/1000).toFixed(2)}V → ${(s.endMv/1000).toFixed(2)}V</td><td>${s.avgMaEst>0?('~'+s.avgMaEst+' mA'):'--'}</td></tr>`).join(''):'<tr><td colspan="6" class="mut">Chưa có phiên chạy pin nào được lưu</td></tr>';
+    g('bSess').innerHTML=sess.length?sess.map(s=>`<tr><td>${esc(s.date)}</td><td>${esc(s.start)}→${esc(s.end)}</td><td><b>${fmtDur(s.durationSec)}</b></td><td>${s.startPct}%→${s.endPct}%</td><td>${s.avgMaEst>0?('~'+s.avgMaEst+'mA'):'--'}</td></tr>`).join(''):'<tr><td colspan="5" class="mut">Chưa có phiên chạy pin nào được lưu</td></tr>';
     if(showToast) toast('Đã cập nhật thống kê pin','ok');
   }catch(e){
     if(showToast) toast('Lỗi tải thống kê pin','err');
@@ -983,6 +1022,32 @@ async function refresh(){
     g('haCatCnt').textContent=d.ha.catalogCount||0;
     renderEntities(haActive,'haList',true);
     if(curTab==='ha' && !catLoaded && (d.ha.catalogCount||0)>0) loadCatalog(false);
+    // System & Power real-time fields from read-only /api/status
+    const cMhz=d.sys.cpuMhz||d.power.cpuMhz||0;
+    setPill('spCpuPill',cMhz+' MHz','ac');
+    g('spCpuMhz').textContent=cMhz+' MHz';
+    const cAvg=d.sys.cpuLoadAvg;
+    g('spCpuAvg').textContent=(cAvg>=0)?(cAvg+'%'):'Đang đo...';
+    const c0=d.sys.cpuLoad0, c1=d.sys.cpuLoad1;
+    g('spC0Val').textContent=(c0>=0)?(c0+'%'):'--';
+    g('spC0Bar').style.width=(c0>=0?c0:0)+'%';
+    g('spC1Val').textContent=(c1>=0)?(c1+'%'):'--';
+    g('spC1Bar').style.width=(c1>=0?c1:0)+'%';
+    const totKb=Math.round((d.sys.heapSize||0)/1024);
+    const minKb=Math.round((d.sys.minFreeHeap||0)/1024);
+    g('spFreeHeap').textContent=heapKb+' KB'+(totKb?' / '+totKb+' KB':'');
+    g('spMinHeap').textContent=minKb+' KB';
+    g('spUptime').textContent=fmtUp(d.sys.uptime);
+    const isBat=(d.power.mode==='BATTERY_MODE');
+    setPill('spModePill',isBat?'BATTERY':'USB',isBat?'ok':'ac');
+    setPill('bChargePill',d.power.chargeState||'--',d.power.charging?'ac':(isBat?'ok':''));
+    g('spMode').textContent=d.power.mode||'--';
+    g('spState').textContent=d.power.state||'--';
+    g('spCpuProf').textContent=d.power.cpuProfile||'AUTO';
+    g('spSleep').textContent=(d.power.lightSleep?'Bật':'Tắt')+' / '+(d.power.deepSleep?'Bật':'Không bật');
+    g('spWifiPs').textContent=(d.wifi.connected?'OK · ':'')+(d.power.wifiSleep||'--');
+    g('spBleSt').textContent=d.ble.state||'--';
+    g('spSensSt').textContent=(d.sensors.bmpActive?'Đang đo':'Ngủ')+' / '+(d.sensors.qmiActive?'Đang đo':'Ngủ');
     if(curTab==='battery') loadBattery(false);
 
     // Sensors tab
@@ -1137,8 +1202,14 @@ void WebManager::handleStatus() {
     snprintf(clkBuf, sizeof(clkBuf), "%02u:%02u:%02u %02u/%02u/%04u",
              dt.hour, dt.minute, dt.second, dt.day, dt.month, dt.year);
 
-    doc["sys"]["freeHeap"] = ESP.getFreeHeap();
-    doc["sys"]["uptime"]   = millis() / 1000;
+    doc["sys"]["freeHeap"]    = ESP.getFreeHeap();
+    doc["sys"]["minFreeHeap"] = ESP.getMinFreeHeap();
+    doc["sys"]["heapSize"]    = ESP.getHeapSize();
+    doc["sys"]["uptime"]      = millis() / 1000;
+    doc["sys"]["cpuMhz"]      = power_.currentCpuMhz();
+    doc["sys"]["cpuLoad0"]    = power_.cpuLoadCore0();
+    doc["sys"]["cpuLoad1"]    = power_.cpuLoadCore1();
+    doc["sys"]["cpuLoadAvg"]  = power_.cpuLoadAvg();
 
     doc["clock"]["text"]    = clkBuf;
     doc["clock"]["ntp"]     = wifi_.isNtpSynced();
@@ -1151,10 +1222,15 @@ void WebManager::handleStatus() {
     doc["power"]["voltage"]      = isnan(ps.batteryVoltage) ? 0.0f : ps.batteryVoltage;
     doc["power"]["percent"]      = ps.batteryPercent;
     doc["power"]["label"]        = pwrShort;
-    doc["power"]["mode"]         = power_.modeLabel();
-    doc["power"]["state"]        = power_.stateLabel();
-    doc["power"]["cpuMhz"]       = power_.currentCpuMhz();
-    doc["power"]["webTempSec"]   = power_.remoteTempRemainingSec();
+    doc["power"]["mode"]             = power_.modeLabel();
+    doc["power"]["state"]            = power_.stateLabel();
+    doc["power"]["cpuMhz"]           = power_.currentCpuMhz();
+    doc["power"]["cpuProfile"]       = power_.cpuProfileLabel();
+    doc["power"]["lightSleep"]       = false;
+    doc["power"]["deepSleep"]        = false;
+    doc["power"]["wifiSleep"]        = wifi_.powerSaveLabel();
+    doc["power"]["hasCurrentSensor"] = false;
+    doc["power"]["webTempSec"]       = power_.remoteTempRemainingSec();
 
     String curSsid = wifi_.connectedSsid();
     doc["wifi"]["connected"] = wifi_.isConnected();

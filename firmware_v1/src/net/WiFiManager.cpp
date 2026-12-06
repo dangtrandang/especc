@@ -163,6 +163,11 @@ const char* WiFiManager::stateShort() const {
     }
 }
 
+const char* WiFiManager::powerSaveLabel() const {
+    if (state_ == WiFiState::OFF || state_ == WiFiState::NO_SSID) return "OFF";
+    return deepModemSleep_ ? "MAX_MODEM" : "MIN_MODEM";
+}
+
 int WiFiManager::scanNetworks(WiFiScanItem* out, int maxItems) {
     if (!out || maxItems <= 0) return 0;
 

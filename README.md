@@ -177,7 +177,7 @@ Tất cả thông tin nhạy cảm (mật khẩu Wi-Fi, URL & Long-Lived Access 
   * Tự động ghi nhận phiên xả pin khi chuyển sang `BATTERY_MODE` (rút USB → cắm USB), lưu tối đa **12 phiên** (≥ 60 giây) và **7 ngày** tổng hợp vào NVS (checkpoint tự động mỗi 10 phút khi chạy pin để không mất dữ liệu nếu cạn pin).
   * Nâng cấp `PowerManager::voltageToPercent()` sang đường cong xả **LiPo 1S phi tuyến 11 điểm** (`3.30V–4.20V`) thay cho nội suy tuyến tính.
   * Lấy mẫu điện áp/% pin mỗi **5 phút** vào ring buffer RAM (`96` điểm ≈ 8 giờ) để vẽ biểu đồ.
-* **Web Dashboard — Tab `Pin & Thống kê` (`GET /api/battery`, `POST /api/battery/clear`):**
-  * Hiển thị dung lượng còn lại (`%`), điện áp (`V`), thời gian chạy pin phiên hiện tại, ước tính thời gian còn lại, dòng tiêu thụ trung bình ước tính (`mA` trên pin LiPo 450mAh qua ADC), biểu đồ lịch sử SVG, bảng thống kê theo ngày và lịch sử từng phiên.
-* **Xem nhanh trên màn hình mạch (`Menu → Cài đặt → Thông tin pin`):**
-  * Hiển thị trực tiếp `%` pin, điện áp (`V`), chế độ (`USB` / `Chạy pin`, CPU MHz), thời lượng + dòng TB ước tính của phiên hiện tại (hoặc phiên gần nhất) và tổng thời gian chạy pin trong ngày.
+* **Web Dashboard — Trang thống nhất `System & Power` (`GET /api/status` chỉ đọc + `GET /api/battery`, `POST /api/battery/clear`):**
+  * Gom 4 card rõ ràng trên 1 trang responsive: **Battery** (`%`, `V`, ước tính `mA` ADC, biểu đồ SVG, bảng ngày & phiên), **CPU & Memory** (xung CPU thực tế `MHz`, **CPU Load thật Core 0 / Core 1** đo bằng FreeRTOS `uxTaskGetSystemState()`, Free Heap / Min Free Heap, Uptime), **Power Management** (`USB_MODE`/`BATTERY_MODE`, `ACTIVE`/`DIM`/`SCREEN_OFF`, Wi-Fi Modem Sleep, BLE, cảm biến, Light/Deep Sleep) và **Power Control** (khung điều khiển CPU/Power Profile cho giai đoạn sau).
+* **Xem nhanh trên màn hình mạch (`Menu nhanh → Hệ thống & Pin`, ngang hàng Cảm biến & Wi-Fi/BLE):**
+  * Giao diện **2 trang** (xoay encoder lật trang `1/2 ↔ 2/2`): Trang 1 hiển thị thanh tiến trình pin, `%`, `V`, phiên hiện tại/gần nhất & tổng ngày; Trang 2 hiển thị xung CPU, thanh **CPU Load Core 0 / Core 1**, RAM Free/Min và trạng thái Wi-Fi/BLE/Sleep.

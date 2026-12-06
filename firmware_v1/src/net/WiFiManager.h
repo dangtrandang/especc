@@ -41,6 +41,7 @@ public:
     int32_t rssi() const;
     int32_t channel() const;
     const char* stateShort() const;
+    const char* powerSaveLabel() const;
     int scanNetworks(WiFiScanItem* out, int maxItems);
 
 private:
