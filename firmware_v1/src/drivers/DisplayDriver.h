@@ -17,9 +17,12 @@ public:
     void setRotation(uint8_t rotation);
     uint8_t getRotation() const { return rotation_; }
 
-    // Power-saving screen sleep/wake (turns off BL PWM + ST7789 SLPIN/SLPOUT)
+    // Power-saving screen dim/sleep/wake (turns off BL PWM + ST7789 SLPIN/SLPOUT)
+    void dim(uint8_t dimPercent = 20);
+    void undim();
     void sleep();
     void wake();
+    bool isDimmed() const { return dimmed_; }
     bool isAsleep() const { return asleep_; }
 
     TFT_eSPI& tft() { return tft_; }
@@ -32,6 +35,7 @@ private:
     TFT_eSPI tft_;
     TFT_eSprite canvas_{&tft_};
     bool canvasCreated_ = false;
+    bool dimmed_ = false;
     bool asleep_ = false;
     uint8_t brightnessPercent_ = 80;
     uint8_t rotation_ = 1;

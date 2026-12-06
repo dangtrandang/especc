@@ -278,8 +278,11 @@ input[type=range]{width:100%;accent-color:var(--ac);cursor:pointer}
   <section id="sec-sensors" class="sec">
     <div class="card">
       <div class="card-h">
-        <div><div class="card-t">Cảm biến môi trường (BMP280)</div><div class="card-s">Cập nhật tự động mỗi 2 giây</div></div>
-        <span id="bmpBadge" class="pill">--</span>
+        <div><div class="card-t">Cảm biến môi trường (BMP280)</div><div class="card-s">Ngủ mặc định · Bấm "Đo 10s" để kích hoạt theo yêu cầu</div></div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <button class="btn sm pri" onclick="post('/api/sensors',{bmp:true,ms:10000},'Đang đo BMP280 trong 10 giây...')">Đo 10s</button>
+          <span id="bmpBadge" class="pill">--</span>
+        </div>
       </div>
       <div class="grid3">
         <div class="metric"><div class="metric-l">Nhiệt độ</div><div class="metric-v"><span id="sTemp">--</span><span class="metric-u">°C</span></div></div>
@@ -290,8 +293,11 @@ input[type=range]{width:100%;accent-color:var(--ac);cursor:pointer}
 
     <div class="card">
       <div class="card-h">
-        <div><div class="card-t">Cảm biến chuyển động 6 trục (QMI8658C)</div><div class="card-s">Gia tốc kế và con quay hồi chuyển theo 3 trục X / Y / Z</div></div>
-        <span id="qmiBadge" class="pill">--</span>
+        <div><div class="card-t">Cảm biến chuyển động 6 trục (QMI8658C)</div><div class="card-s">Ngủ mặc định · Bấm "Đo 10s" để kích hoạt theo yêu cầu</div></div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <button class="btn sm pri" onclick="post('/api/sensors',{qmi:true,ms:10000},'Đang đo QMI8658C trong 10 giây...')">Đo 10s</button>
+          <span id="qmiBadge" class="pill">--</span>
+        </div>
       </div>
       <div class="grid2">
         <div class="metric">
@@ -348,11 +354,11 @@ input[type=range]{width:100%;accent-color:var(--ac);cursor:pointer}
           <div><div class="card-t">Hình nền tùy chỉnh (Ảnh &amp; GIF động)</div><div class="card-s" id="wallFs">LittleFS: --</div></div>
           <span id="wallBadge" class="pill">Chưa có</span>
         </div>
-        <div class="field"><label>Chọn ảnh (JPG, PNG, WebP) hoặc GIF động (≤ 115KB, 240×135)</label><input id="wallFile" type="file" accept="image/*,.gif" onchange="onWallFile(this)"></div>
+        <div class="field"><label>Chọn ảnh (JPG, PNG, WebP) hoặc GIF động (≤ 115KB, tự phóng full màn hình)</label><input id="wallFile" type="file" accept="image/*,.gif" onchange="onWallFile(this)"></div>
         <div id="wallDimWrap" class="field" style="display:none"><label>Độ tối nền giúp chữ đồng hồ rõ hơn (<b id="wallDimVal">35</b>%)</label><input id="wallDim" type="range" min="0" max="70" step="5" value="35" oninput="g('wallDimVal').textContent=this.value;drawWallPreview()"></div>
         <div id="wallPrevBox" style="display:none;position:relative;width:240px;height:135px;border-radius:10px;overflow:hidden;border:1px solid var(--bd);margin:10px 0;background:#000">
           <canvas id="wallCv" width="240" height="135" style="display:block;width:240px;height:135px"></canvas>
-          <img id="wallGifPrev" style="display:none;width:240px;height:135px;object-fit:contain;background:#000">
+          <img id="wallGifPrev" style="display:none;width:240px;height:135px;object-fit:cover;background:#000">
           <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;text-shadow:0 2px 6px rgba(0,0,0,.7)">
             <div style="font-size:38px;font-weight:700;line-height:1;color:#fff">21:05</div>
             <div style="font-size:11px;color:#dbeafe;margin-top:4px">Thứ 7, 05/12/2026</div>
@@ -858,7 +864,7 @@ async function refresh(){
     if(curTab==='ha' && !catLoaded && (d.ha.catalogCount||0)>0) loadCatalog(false);
 
     // Sensors tab
-    setPill('bmpBadge',d.sensors.bmpReady?'Hoạt động':'Lỗi cảm biến',d.sensors.bmpReady?'ok':'err');
+    setPill('bmpBadge',!d.sensors.bmpReady?'Lỗi cảm biến':(d.sensors.bmpActive?'Đang đo':'Đang ngủ'),!d.sensors.bmpReady?'err':(d.sensors.bmpActive?'ok':''));
     if(d.sensors.bmpReady){
       g('sTemp').textContent=d.sensors.temp.toFixed(2);
       g('sPress').textContent=d.sensors.press.toFixed(1);
@@ -866,7 +872,7 @@ async function refresh(){
       g('sAlt').textContent=alt.toFixed(1);
     }else{g('sTemp').textContent='--';g('sPress').textContent='--';g('sAlt').textContent='--';}
 
-    setPill('qmiBadge',d.sensors.qmiReady?'Hoạt động':'Lỗi cảm biến',d.sensors.qmiReady?'ok':'err');
+    setPill('qmiBadge',!d.sensors.qmiReady?'Lỗi cảm biến':(d.sensors.qmiActive?'Đang đo':'Đang ngủ'),!d.sensors.qmiReady?'err':(d.sensors.qmiActive?'ok':''));
     if(d.sensors.qmiReady){
       setAxis('axVal','axBar',d.sensors.ax,2,'g');
       setAxis('ayVal','ayBar',d.sensors.ay,2,'g');
@@ -896,7 +902,7 @@ async function refresh(){
     if(document.activeElement!==g('hapDur')) g('hapDur').value=d.haptic.duration;
     g('hapDurVal').textContent=d.haptic.duration;
 
-    setPill('blePill',d.ble.state==='OFF'?'Đang tắt':(d.ble.state==='CONN'?'Đã kết nối':'Đang phát'),d.ble.state==='CONN'?'ok':(d.ble.state==='OFF'?'':'ac'));
+    setPill('blePill',d.ble.state==='OFF'?'Đang tắt':(d.ble.state==='OK'?'Đã kết nối':(d.ble.state==='IDLE'?'Chờ (Standby)':'Đang phát')),d.ble.state==='OK'?'ok':(d.ble.state==='ADV'?'ac':''));
     g('bleSt').textContent=d.ble.state+' · ACK:'+d.ble.ack+' ('+d.ble.acks+')';
     g('bleMsg').textContent='TX:'+(d.ble.lastTx||'-')+' | RX:'+(d.ble.lastRx||'-');
 
@@ -958,6 +964,7 @@ void WebManager::registerRoutes() {
     server_.on("/api/ble", HTTP_POST, [this]() { handleBle(); });
     server_.on("/api/wifi", HTTP_POST, [this]() { handleWifi(); });
     server_.on("/api/ha", HTTP_POST, [this]() { handleHa(); });
+    server_.on("/api/sensors", HTTP_POST, [this]() { handleSensors(); });
     server_.on("/api/system", HTTP_POST, [this]() { handleSystem(); });
     server_.on("/api/ota", HTTP_POST,
                [this]() { handleOtaDone(); },
@@ -1039,10 +1046,12 @@ void WebManager::handleStatus() {
     doc["haptic"]["intensity"] = cfg.hapticIntensity;
     doc["haptic"]["duration"]  = cfg.hapticDurationMs;
 
-    doc["sensors"]["bmpReady"] = sd.bmpReady;
-    doc["sensors"]["temp"]     = isnan(sd.temperatureC) ? 0.0f : sd.temperatureC;
-    doc["sensors"]["press"]    = isnan(sd.pressureHpa)  ? 0.0f : sd.pressureHpa;
-    doc["sensors"]["qmiReady"] = sd.qmiReady;
+    doc["sensors"]["bmpReady"]  = sd.bmpReady;
+    doc["sensors"]["bmpActive"] = sensors_.isBmpActive();
+    doc["sensors"]["temp"]      = isnan(sd.temperatureC) ? 0.0f : sd.temperatureC;
+    doc["sensors"]["press"]     = isnan(sd.pressureHpa)  ? 0.0f : sd.pressureHpa;
+    doc["sensors"]["qmiReady"]  = sd.qmiReady;
+    doc["sensors"]["qmiActive"] = sensors_.isQmiActive();
     doc["sensors"]["ax"]       = isnan(sd.ax) ? 0.0f : sd.ax;
     doc["sensors"]["ay"]       = isnan(sd.ay) ? 0.0f : sd.ay;
     doc["sensors"]["az"]       = isnan(sd.az) ? 0.0f : sd.az;
@@ -1318,6 +1327,27 @@ void WebManager::handleHa() {
         }
     }
     ui_.forceRedraw();
+    server_.send(200, "application/json", "{\"ok\":true}");
+}
+
+void WebManager::handleSensors() {
+    JsonDocument doc;
+    if (deserializeJson(doc, server_.arg("plain")) != DeserializationError::Ok) {
+        server_.send(400, "application/json", "{\"ok\":false}");
+        return;
+    }
+    uint32_t ms = doc["ms"] | 10000;
+    if (ms < 1000) ms = 1000;
+    if (ms > 60000) ms = 60000;
+
+    uint8_t mask = SensorManager::SENSOR_NONE;
+    if (doc["all"] | false) mask |= SensorManager::SENSOR_ALL;
+    if (doc["bmp"] | false) mask |= SensorManager::SENSOR_BMP280;
+    if (doc["qmi"] | false) mask |= SensorManager::SENSOR_QMI8658;
+
+    if (mask != SensorManager::SENSOR_NONE) {
+        sensors_.requestTemporary(mask, ms);
+    }
     server_.send(200, "application/json", "{\"ok\":true}");
 }
 

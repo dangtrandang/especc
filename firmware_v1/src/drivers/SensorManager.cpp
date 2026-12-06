@@ -54,40 +54,153 @@ bool SensorManager::readQmi8658() {
     return true;
 }
 
+void SensorManager::wakeQmi8658() {
+    if (!data_.qmiReady || qmiActive_) return;
+    if (qmiWriteReg(0x08, 0x03)) { // CTRL7: Enable Accel + Gyro
+        qmiActive_ = true;
+    }
+}
+
+void SensorManager::sleepQmi8658() {
+    if (!data_.qmiReady) return;
+    qmiWriteReg(0x08, 0x00); // CTRL7: Disable Accel + Gyro (low-power standby)
+    qmiActive_ = false;
+}
+
+void SensorManager::wakeBmp280() {
+    if (!data_.bmpReady || bmpActive_) return;
+    bmp_.setSampling(Adafruit_BMP280::MODE_FORCED,
+                     Adafruit_BMP280::SAMPLING_X2,
+                     Adafruit_BMP280::SAMPLING_X16,
+                     Adafruit_BMP280::FILTER_X4,
+                     Adafruit_BMP280::STANDBY_MS_500);
+    bmpActive_ = true;
+}
+
+void SensorManager::sleepBmp280() {
+    if (!data_.bmpReady) return;
+    bmp_.setSampling(Adafruit_BMP280::MODE_SLEEP,
+                     Adafruit_BMP280::SAMPLING_X2,
+                     Adafruit_BMP280::SAMPLING_X16,
+                     Adafruit_BMP280::FILTER_OFF,
+                     Adafruit_BMP280::STANDBY_MS_500);
+    bmpActive_ = false;
+}
+
+bool SensorManager::readBmp280Forced() {
+    if (!data_.bmpReady) return false;
+    if (!bmp_.takeForcedMeasurement()) return false;
+    data_.temperatureC = bmp_.readTemperature();
+    data_.pressureHpa  = bmp_.readPressure() / 100.0f;
+    return true;
+}
+
 bool SensorManager::begin() {
     Wire.begin(BoardPins::I2C_SDA, BoardPins::I2C_SCL, 100000);
     delay(20);
 
-    // BMP280 @ 0x77
+    // BMP280 @ 0x77: take one initial forced sample, then sleep until demanded
     data_.bmpReady = bmp_.begin(BoardPins::BMP280_ADDR);
     if (data_.bmpReady) {
-        bmp_.setSampling(Adafruit_BMP280::MODE_NORMAL,
-                         Adafruit_BMP280::SAMPLING_X2,
-                         Adafruit_BMP280::SAMPLING_X16,
-                         Adafruit_BMP280::FILTER_X16,
-                         Adafruit_BMP280::STANDBY_MS_500);
-        delay(80);
-        data_.temperatureC = bmp_.readTemperature();
-        data_.pressureHpa  = bmp_.readPressure() / 100.0f;
+        wakeBmp280();
+        readBmp280Forced();
+        sleepBmp280();
     }
 
-    // QMI8658C @ 0x6B
+    // QMI8658C @ 0x6B: verify & take one initial sample, then sleep until demanded
     data_.qmiReady = initQmi8658();
+    if (data_.qmiReady) {
+        sleepQmi8658();
+    }
 
     lastReadMs_ = millis();
+    dataUpdated_ = false;
     return data_.bmpReady && data_.qmiReady;
+}
+
+void SensorManager::acquire(uint8_t clientId, uint8_t sensorMask) {
+    if (clientId >= 32) return;
+    uint32_t bit = (1UL << clientId);
+    if (sensorMask & SENSOR_BMP280)  bmpClients_ |= bit;
+    if (sensorMask & SENSOR_QMI8658) qmiClients_ |= bit;
+}
+
+void SensorManager::release(uint8_t clientId, uint8_t sensorMask) {
+    if (clientId >= 32) return;
+    uint32_t bit = (1UL << clientId);
+    if (sensorMask & SENSOR_BMP280)  bmpClients_ &= ~bit;
+    if (sensorMask & SENSOR_QMI8658) qmiClients_ &= ~bit;
+}
+
+void SensorManager::setClientDemand(uint8_t clientId, uint8_t sensorMask) {
+    if (clientId >= 32) return;
+    uint32_t bit = (1UL << clientId);
+    if (sensorMask & SENSOR_BMP280)  bmpClients_ |= bit;
+    else                             bmpClients_ &= ~bit;
+    if (sensorMask & SENSOR_QMI8658) qmiClients_ |= bit;
+    else                             qmiClients_ &= ~bit;
+}
+
+void SensorManager::requestTemporary(uint8_t sensorMask, uint32_t durationMs) {
+    if (durationMs == 0) return;
+    uint32_t until = millis() + durationMs;
+    if (sensorMask & SENSOR_BMP280) {
+        bmpTempActive_ = true;
+        bmpTempUntilMs_ = until;
+    }
+    if (sensorMask & SENSOR_QMI8658) {
+        qmiTempActive_ = true;
+        qmiTempUntilMs_ = until;
+    }
+}
+
+bool SensorManager::consumeDataUpdated() {
+    if (!dataUpdated_) return false;
+    dataUpdated_ = false;
+    return true;
 }
 
 void SensorManager::update() {
     uint32_t now = millis();
-    if ((now - lastReadMs_) < READ_INTERVAL_MS) return;
+
+    if (bmpTempActive_ && static_cast<int32_t>(now - bmpTempUntilMs_) >= 0) {
+        bmpTempActive_ = false;
+    }
+    if (qmiTempActive_ && static_cast<int32_t>(now - qmiTempUntilMs_) >= 0) {
+        qmiTempActive_ = false;
+    }
+
+    bool wantBmp = data_.bmpReady && ((bmpClients_ != 0) || bmpTempActive_);
+    bool wantQmi = data_.qmiReady && ((qmiClients_ != 0) || qmiTempActive_);
+
+    bool justWoke = false;
+    if (wantBmp && !bmpActive_) {
+        wakeBmp280();
+        justWoke = true;
+    } else if (!wantBmp && bmpActive_) {
+        sleepBmp280();
+    }
+
+    if (wantQmi && !qmiActive_) {
+        wakeQmi8658();
+        justWoke = true;
+    } else if (!wantQmi && qmiActive_) {
+        sleepQmi8658();
+    }
+
+    if (!bmpActive_ && !qmiActive_) return;
+
+    if (!justWoke && (now - lastReadMs_) < READ_INTERVAL_MS) return;
     lastReadMs_ = now;
 
-    if (data_.bmpReady) {
-        data_.temperatureC = bmp_.readTemperature();
-        data_.pressureHpa  = bmp_.readPressure() / 100.0f;
+    bool updated = false;
+    if (bmpActive_) {
+        if (readBmp280Forced()) updated = true;
     }
-    if (data_.qmiReady) {
-        readQmi8658();
+    if (qmiActive_) {
+        if (readQmi8658()) updated = true;
+    }
+    if (updated) {
+        dataUpdated_ = true;
     }
 }

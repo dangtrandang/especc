@@ -37,8 +37,8 @@ namespace {
     };
 
     class ServerCallbacks : public NimBLEServerCallbacks {
-        void onConnect(NimBLEServer* /*pServer*/) override {
-            if (gMgr) gMgr->onClientConnect();
+        void onConnect(NimBLEServer* /*pServer*/, ble_gap_conn_desc* desc) override {
+            if (gMgr) gMgr->onClientConnect(desc ? desc->conn_handle : 0xFFFF);
         }
         void onDisconnect(NimBLEServer* /*pServer*/) override {
             if (gMgr) gMgr->onClientDisconnect();
@@ -60,10 +60,11 @@ void BLEManager::begin(bool enabled) {
     setEnabled(enabled);
 }
 
-void BLEManager::startBleStack() {
+void BLEManager::startBleStack(uint32_t advDurationMs) {
     if (!initialized_) {
         NimBLEDevice::init(DEVICE_NAME);
-        NimBLEDevice::setPower(ESP_PWR_LVL_P6);
+        // Lower TX power from +6 dBm to 0 dBm (sufficient for handheld-to-phone range, saves battery)
+        NimBLEDevice::setPower(ESP_PWR_LVL_N0);
         // Enable BLE bonding + Secure Connections (required by Android/iOS for HID Media Keys)
         NimBLEDevice::setSecurityAuth(true, false, true);
 
@@ -80,7 +81,7 @@ void BLEManager::startBleStack() {
         gHid->setBatteryLevel(100);
         gHid->startServices();
 
-        // 2. Existing NUS UART service
+        // 2. Existing NUS UART service (App communication channel)
         NimBLEService* svc = gServer->createService(SERVICE_UUID);
         gTxChar = svc->createCharacteristic(
             TX_CHAR_UUID,
@@ -98,13 +99,18 @@ void BLEManager::startBleStack() {
         adv->addServiceUUID(gHid->hidService()->getUUID());
         adv->addServiceUUID(SERVICE_UUID);
         adv->setScanResponse(true);
+        // Power-friendly advertising interval: 200ms..400ms (units of 0.625ms)
+        adv->setMinInterval(0x0140);
+        adv->setMaxInterval(0x0280);
         initialized_ = true;
     }
 
     NimBLEDevice::startAdvertising();
     state_ = BleState::ADVERTISING;
+    advDeadlineMs_ = millis() + (advDurationMs > 0 ? advDurationMs : DEFAULT_ADV_WINDOW_MS);
     evStateChanged_ = true;
-    Serial.printf("[BLE] Advertising as '%s' (HID Media + NUS)\n", DEVICE_NAME);
+    Serial.printf("[BLE] Advertising as '%s' (HID + NUS, 0dBm, window=%lus)\n",
+                  DEVICE_NAME, static_cast<unsigned long>((advDurationMs > 0 ? advDurationMs : DEFAULT_ADV_WINDOW_MS) / 1000UL));
 }
 
 void BLEManager::stopBleStack() {
@@ -119,6 +125,8 @@ void BLEManager::stopBleStack() {
     }
     state_ = BleState::OFF;
     ackState_ = AckState::IDLE;
+    usageMask_ = USE_NONE;
+    advDeadlineMs_ = 0;
     evStateChanged_ = true;
     Serial.println("[BLE] Disabled (OFF)");
 }
@@ -129,27 +137,63 @@ void BLEManager::setEnabled(bool enabled) {
     }
     enabled_ = enabled;
     if (enabled_) {
-        startBleStack();
+        usageMask_ |= USE_MANUAL;
+        startBleStack(DEFAULT_ADV_WINDOW_MS);
     } else {
         stopBleStack();
     }
 }
 
-void BLEManager::onClientConnect() {
+void BLEManager::requestAdvertising(uint8_t usageMask, uint32_t durationMs) {
+    usageMask_ |= usageMask;
+    if (!enabled_) {
+        enabled_ = true;
+    }
+    if (state_ == BleState::CONNECTED) {
+        return;
+    }
+    startBleStack(durationMs > 0 ? durationMs : DEFAULT_ADV_WINDOW_MS);
+}
+
+void BLEManager::stopAdvertisingNow() {
+    if (state_ == BleState::ADVERTISING && initialized_) {
+        NimBLEDevice::stopAdvertising();
+        state_ = BleState::STANDBY;
+        advDeadlineMs_ = 0;
+        evStateChanged_ = true;
+        Serial.println("[BLE] Advertising stopped -> STANDBY");
+    }
+}
+
+uint32_t BLEManager::advRemainingSec() const {
+    if (state_ != BleState::ADVERTISING || advDeadlineMs_ == 0) return 0;
+    int32_t rem = static_cast<int32_t>(advDeadlineMs_ - millis());
+    return (rem > 0) ? static_cast<uint32_t>((rem + 999) / 1000) : 0;
+}
+
+void BLEManager::onClientConnect(uint16_t connHandle) {
     state_ = BleState::CONNECTED;
     ackState_ = AckState::IDLE;
+    advDeadlineMs_ = 0;
     evStateChanged_ = true;
-    Serial.println("[BLE] Phone connected!");
+    // Request power-friendly connection params: 30..60ms interval, slave latency 4, timeout 4s
+    if (gServer && connHandle != 0xFFFF) {
+        gServer->updateConnParams(connHandle, 24, 48, 4, 400);
+    }
+    Serial.println("[BLE] Phone connected (conn params: 30-60ms, latency=4)!");
 }
 
 void BLEManager::onClientDisconnect() {
     ackState_ = AckState::IDLE;
     if (enabled_) {
         state_ = BleState::ADVERTISING;
+        advDeadlineMs_ = millis() + DEFAULT_ADV_WINDOW_MS;
         NimBLEDevice::startAdvertising();
-        Serial.println("[BLE] Phone disconnected -> Advertising resumed.");
+        Serial.printf("[BLE] Phone disconnected -> Advertising for %lus.\n",
+                      static_cast<unsigned long>(DEFAULT_ADV_WINDOW_MS / 1000UL));
     } else {
         state_ = BleState::OFF;
+        advDeadlineMs_ = 0;
     }
     evStateChanged_ = true;
 }
@@ -244,7 +288,12 @@ bool BLEManager::sendMediaKey(MediaKey key) {
 }
 
 void BLEManager::update() {
-    if (ackState_ == AckState::WAITING && static_cast<int32_t>(millis() - ackDeadlineMs_) >= 0) {
+    uint32_t now = millis();
+    if (state_ == BleState::ADVERTISING && advDeadlineMs_ != 0 &&
+        static_cast<int32_t>(now - advDeadlineMs_) >= 0) {
+        stopAdvertisingNow();
+    }
+    if (ackState_ == AckState::WAITING && static_cast<int32_t>(now - ackDeadlineMs_) >= 0) {
         ackState_ = AckState::TIMEOUT;
         evStateChanged_ = true;
         Serial.printf("[BLE] ACK timeout for CMD#%lu\n", static_cast<unsigned long>(txSeq_));
@@ -255,6 +304,7 @@ const char* BLEManager::stateShort() const {
     switch (state_) {
         case BleState::OFF:         return "OFF";
         case BleState::ADVERTISING: return "ADV";
+        case BleState::STANDBY:     return "IDLE";
         case BleState::CONNECTED:   return "OK";
         default:                    return "OFF";
     }

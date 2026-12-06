@@ -30,13 +30,15 @@ public:
     bool drawTo(TFT_eSprite& s);
 
     // Internal AnimatedGIF line callback target
-    void drawGifLine(int y, int xOff, int width, const uint16_t* pixels);
+    void drawGifPixel(int x, int y, uint16_t color);
 
 private:
     enum class Mode : uint8_t { NONE = 0, STATIC_RGB, GIF };
 
     bool loadFromFs();
     void unloadRam();
+    void buildCoverLut();
+    void blitGifToFrame();
 
     bool      fsMounted_   = false;
     Mode      mode_        = Mode::NONE;
@@ -44,12 +46,18 @@ private:
 
     // Frame buffer (240x135 RGB565, allocated in PSRAM when available)
     uint16_t* frameBuf_    = nullptr;
+    // Native-resolution GIF canvas for accurate delta/transparency before cover-scaling
+    uint16_t* gifCanvas_   = nullptr;
+    int       gifW_        = 0;
+    int       gifH_        = 0;
+    bool      gifNeedsScale_ = false;
+    uint16_t  mapX_[WIDTH]   = {};
+    uint16_t  mapY_[HEIGHT]  = {};
+
     // Raw GIF file buffer in RAM for zero-stutter playback
     uint8_t*  gifData_     = nullptr;
     size_t    gifDataLen_  = 0;
     bool      gifOpened_   = false;
-    int       gifOffX_     = 0;
-    int       gifOffY_     = 0;
     uint32_t  nextFrameMs_ = 0;
 
     // Upload state

@@ -29,31 +29,22 @@ namespace {
         int w = pDraw->iWidth;
         if (w <= 0) return;
 
-        static uint16_t lineBuf[WallpaperManager::WIDTH];
         uint8_t* s = pDraw->pPixels;
         uint16_t* pal = pDraw->pPalette;
+        bool hasTrans = (pDraw->ucHasTransparency != 0);
+        uint8_t transIdx = pDraw->ucTransparent;
+        bool restoreBg = (pDraw->ucDisposalMethod == 2);
+        uint16_t bgCol = pal[pDraw->ucBackground];
 
-        int drawW = w;
-        if (drawW > WallpaperManager::WIDTH) drawW = WallpaperManager::WIDTH;
-
-        if (pDraw->ucHasTransparency) {
-            // Only overwrite non-transparent pixels in frameBuf_
-            for (int i = 0; i < drawW; ++i) {
-                uint8_t idx = s[i];
-                if (idx == pDraw->ucTransparent) {
-                    lineBuf[i] = 0xFFFF; // sentinel handled below? No, better draw directly
-                } else {
-                    lineBuf[i] = pal[idx];
-                }
-            }
-        }
-        // Handle transparency cleanly by passing raw palette + transparent index directly
-        // Actually do per-pixel direct write inside WallpaperManager:
-        for (int i = 0; i < drawW; ++i) {
+        for (int i = 0; i < w; ++i) {
             uint8_t idx = s[i];
-            if (pDraw->ucHasTransparency && idx == pDraw->ucTransparent) continue;
-            uint16_t c = pal[idx];
-            gWallMgr->drawGifLine(y, xOff + i, 1, &c);
+            if (hasTrans && idx == transIdx) {
+                if (restoreBg) {
+                    gWallMgr->drawGifPixel(xOff + i, y, bgCol);
+                }
+                continue;
+            }
+            gWallMgr->drawGifPixel(xOff + i, y, pal[idx]);
         }
     }
 }
@@ -98,6 +89,13 @@ void WallpaperManager::unloadRam() {
         gifData_ = nullptr;
         gifDataLen_ = 0;
     }
+    if (gifCanvas_) {
+        free(gifCanvas_);
+        gifCanvas_ = nullptr;
+    }
+    gifW_ = 0;
+    gifH_ = 0;
+    gifNeedsScale_ = false;
     if (frameBuf_) {
         free(frameBuf_);
         frameBuf_ = nullptr;
@@ -125,17 +123,37 @@ bool WallpaperManager::loadFromFs() {
                     gGif.begin(LITTLE_ENDIAN_PIXELS);
                     if (gGif.open(gifData_, static_cast<int>(sz), gifDrawCallback)) {
                         gifOpened_ = true;
-                        gifOffX_ = (WIDTH - gGif.getCanvasWidth()) / 2;
-                        gifOffY_ = (HEIGHT - gGif.getCanvasHeight()) / 2;
+                        gifW_ = gGif.getCanvasWidth();
+                        gifH_ = gGif.getCanvasHeight();
+                        gifNeedsScale_ = (gifW_ != WIDTH || gifH_ != HEIGHT);
+
+                        if (gifNeedsScale_) {
+                            if (gifW_ <= 0 || gifH_ <= 0 ||
+                                static_cast<size_t>(gifW_) * static_cast<size_t>(gifH_) > 640U * 480U) {
+                                unloadRam();
+                                return false;
+                            }
+                            size_t cBytes = static_cast<size_t>(gifW_) * static_cast<size_t>(gifH_) * 2U;
+                            gifCanvas_ = static_cast<uint16_t*>(allocBuf(cBytes));
+                            if (!gifCanvas_) {
+                                unloadRam();
+                                return false;
+                            }
+                            memset(gifCanvas_, 0, cBytes);
+                            buildCoverLut();
+                        }
+
                         mode_ = Mode::GIF;
                         fileSize_ = sz;
                         nextFrameMs_ = 0;
                         // Decode first frame immediately
                         int delayMs = 0;
                         gGif.playFrame(false, &delayMs);
+                        if (gifNeedsScale_) blitGifToFrame();
                         nextFrameMs_ = millis() + (delayMs < 40 ? 40 : (delayMs > 500 ? 500 : delayMs));
-                        Serial.printf("[WALL] Loaded GIF (%u bytes, %dx%d)\n",
-                                      static_cast<unsigned>(sz), gGif.getCanvasWidth(), gGif.getCanvasHeight());
+                        Serial.printf("[WALL] Loaded GIF (%u bytes, %dx%d%s)\n",
+                                      static_cast<unsigned>(sz), gifW_, gifH_,
+                                      gifNeedsScale_ ? " -> cover 240x135" : "");
                         return true;
                     }
                 }
@@ -175,16 +193,62 @@ bool WallpaperManager::loadFromFs() {
     return false;
 }
 
-void WallpaperManager::drawGifLine(int y, int xOff, int width, const uint16_t* pixels) {
-    if (!frameBuf_ || !pixels) return;
-    int dy = y + gifOffY_;
-    if (dy < 0 || dy >= HEIGHT) return;
-    int dx = xOff + gifOffX_;
-    for (int i = 0; i < width; ++i) {
-        int px = dx + i;
-        if (px >= 0 && px < WIDTH) {
-            frameBuf_[dy * WIDTH + px] = pixels[i];
+void WallpaperManager::buildCoverLut() {
+    if (gifW_ <= 0 || gifH_ <= 0) return;
+
+    int srcVisW = gifW_;
+    int srcVisH = gifH_;
+    int srcOffX = 0;
+    int srcOffY = 0;
+
+    if (static_cast<int64_t>(gifW_) * HEIGHT >= static_cast<int64_t>(gifH_) * WIDTH) {
+        // GIF is wider than or equal to 16:9 -> fit height, center-crop width
+        srcVisW = (gifH_ * WIDTH) / HEIGHT;
+        if (srcVisW < 1) srcVisW = 1;
+        if (srcVisW > gifW_) srcVisW = gifW_;
+        srcOffX = (gifW_ - srcVisW) / 2;
+    } else {
+        // GIF is taller than 16:9 (e.g. square/vertical) -> fit width, center-crop height
+        srcVisH = (gifW_ * HEIGHT) / WIDTH;
+        if (srcVisH < 1) srcVisH = 1;
+        if (srcVisH > gifH_) srcVisH = gifH_;
+        srcOffY = (gifH_ - srcVisH) / 2;
+    }
+
+    for (int x = 0; x < WIDTH; ++x) {
+        int sx = srcOffX + (x * srcVisW) / WIDTH;
+        if (sx < 0) sx = 0;
+        if (sx >= gifW_) sx = gifW_ - 1;
+        mapX_[x] = static_cast<uint16_t>(sx);
+    }
+    for (int y = 0; y < HEIGHT; ++y) {
+        int sy = srcOffY + (y * srcVisH) / HEIGHT;
+        if (sy < 0) sy = 0;
+        if (sy >= gifH_) sy = gifH_ - 1;
+        mapY_[y] = static_cast<uint16_t>(sy);
+    }
+}
+
+void WallpaperManager::blitGifToFrame() {
+    if (!gifCanvas_ || !frameBuf_ || gifW_ <= 0 || gifH_ <= 0) return;
+    for (int y = 0; y < HEIGHT; ++y) {
+        const uint16_t* srcRow = gifCanvas_ + static_cast<size_t>(mapY_[y]) * static_cast<size_t>(gifW_);
+        uint16_t* dstRow = frameBuf_ + static_cast<size_t>(y) * static_cast<size_t>(WIDTH);
+        for (int x = 0; x < WIDTH; ++x) {
+            dstRow[x] = srcRow[mapX_[x]];
         }
+    }
+}
+
+void WallpaperManager::drawGifPixel(int x, int y, uint16_t color) {
+    if (gifNeedsScale_) {
+        if (!gifCanvas_) return;
+        if (x < 0 || x >= gifW_ || y < 0 || y >= gifH_) return;
+        gifCanvas_[static_cast<size_t>(y) * static_cast<size_t>(gifW_) + static_cast<size_t>(x)] = color;
+    } else {
+        if (!frameBuf_) return;
+        if (x < 0 || x >= WIDTH || y < 0 || y >= HEIGHT) return;
+        frameBuf_[static_cast<size_t>(y) * static_cast<size_t>(WIDTH) + static_cast<size_t>(x)] = color;
     }
 }
 
@@ -199,6 +263,9 @@ bool WallpaperManager::tickAnimation() {
         // Loop back to frame 0
         gGif.reset();
         gGif.playFrame(false, &delayMs);
+    }
+    if (gifNeedsScale_) {
+        blitGifToFrame();
     }
     if (delayMs < 40) delayMs = 40;
     if (delayMs > 500) delayMs = 500;

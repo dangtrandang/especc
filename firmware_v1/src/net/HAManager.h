@@ -56,6 +56,7 @@ public:
     void requestTest();
     void requestReload();
     void requestToggle(int index);
+    void notifyTask();
 
     // Active (enabled) entities — shown on TFT screen & Web quick controls
     int  entityCount() const;

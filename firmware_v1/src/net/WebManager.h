@@ -45,6 +45,7 @@ private:
     void handleWifiScan();
     void handleHa();
     void handleHaCatalog();
+    void handleSensors();
     void handleSystem();
     void handleOtaDone();
     void handleOtaUpload();

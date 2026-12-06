@@ -120,6 +120,13 @@ private:
     bool dirty_ = true;
     uint32_t lastPeriodicDrawMs_ = 0;
     uint32_t lastActivityMs_     = 0;
+    uint32_t lastHomeStatusMs_   = 0;
+    uint8_t  lastDrawnHour_      = 255;
+    uint8_t  lastDrawnMinute_    = 255;
+    uint8_t  lastDrawnDay_       = 255;
+    bool     lastWifiConnected_  = false;
+    bool     lastUsbConnected_   = false;
+    int8_t   lastBatteryPct_     = -2;
 
     // Topbar overlay state (hidden by default on outer tier; Double-Enter on HOME toggles for 5s)
     bool     topbarVisible_   = false;
@@ -130,6 +137,13 @@ private:
     int8_t menuIndex_  = 0;
     int8_t menuScroll_ = 0;
     static constexpr int8_t MENU_COUNT = 4;
+
+    // Sensors screen state (0=BMP280, 1=QMI8658C; both OFF by default)
+    int8_t  sensorSel_    = 0;
+    uint8_t uiSensorMask_ = SensorManager::SENSOR_NONE;
+
+    // Connect screen state (0=Wi-Fi, 1=BLE)
+    int8_t  connectSel_   = 0;
 
     // HA list state
     int haIndex_  = 0;

@@ -141,7 +141,9 @@ namespace {
         HAManager* mgr = static_cast<HAManager*>(arg);
         for (;;) {
             mgr->taskLoop();
-            vTaskDelay(pdMS_TO_TICKS(15));
+            // Event-driven sleep: wakes immediately on requestToggle/Test/Reload/Config,
+            // or every 2000ms as a lightweight safety check for Wi-Fi state changes.
+            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(2000));
         }
     }
 
@@ -172,21 +174,31 @@ void HAManager::begin() {
     xTaskCreatePinnedToCore(haTaskEntry, "ha_task", 12288, this, 1, &taskHandle_, 0);
 }
 
+void HAManager::notifyTask() {
+    if (taskHandle_) {
+        xTaskNotifyGive(taskHandle_);
+    }
+}
+
 void HAManager::onConfigUpdated() {
     reqConfig_ = true;
+    notifyTask();
 }
 
 void HAManager::requestTest() {
     reqTest_ = true;
+    notifyTask();
 }
 
 void HAManager::requestReload() {
     reqReload_ = true;
+    notifyTask();
 }
 
 void HAManager::requestToggle(int index) {
     if (index >= 0 && index < MAX_ENTITIES) {
         reqToggleIdx_ = index;
+        notifyTask();
     }
 }
 

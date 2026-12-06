@@ -124,6 +124,8 @@ void UIManager::notifyActivity() {
     if (display_.isAsleep()) {
         display_.wake();
         dirty_ = true;
+    } else if (display_.isDimmed()) {
+        display_.undim();
     }
 }
 
@@ -148,6 +150,9 @@ void UIManager::handleInput(InputEvent ev) {
         notifyActivity();
         haptic_.click();
         return;
+    }
+    if (display_.isDimmed()) {
+        display_.undim();
     }
     lastActivityMs_ = millis();
 
@@ -196,30 +201,84 @@ void UIManager::update() {
     uint32_t now = millis();
     uint16_t timeoutSec = settings_.get().screenTimeoutSec;
     if (timeoutSec > 0 && !display_.isAsleep()) {
-        if ((now - lastActivityMs_) >= (static_cast<uint32_t>(timeoutSec) * 1000UL)) {
+        uint32_t idleMs = now - lastActivityMs_;
+        uint32_t timeoutMs = static_cast<uint32_t>(timeoutSec) * 1000UL;
+        if (idleMs >= timeoutMs) {
             display_.sleep();
+            uiSensorMask_ = SensorManager::SENSOR_NONE;
+            sensors_.setClientDemand(SensorManager::CLIENT_UI_SENSORS, SensorManager::SENSOR_NONE);
             return;
         }
+        if (timeoutSec >= 10 && !display_.isDimmed() && idleMs >= (timeoutMs / 2UL)) {
+            display_.dim(20);
+        }
     }
-    if (display_.isAsleep()) return;
+
+    bool screenAsleep = display_.isAsleep();
+    uint8_t activeUiMask = (!screenAsleep && screen_ == ScreenId::SENSORS)
+                               ? uiSensorMask_
+                               : SensorManager::SENSOR_NONE;
+    sensors_.setClientDemand(SensorManager::CLIENT_UI_SENSORS, activeUiMask);
+
+    if (screenAsleep) return;
 
     if (topbarVisible_ && static_cast<int32_t>(now - topbarHideAtMs_) >= 0) {
         topbarVisible_ = false;
         dirty_ = true;
     }
 
-    if (screen_ == ScreenId::HOME && settings_.get().wallpaperId == 4 && wallpaper_.isGif()) {
+    if (screen_ == ScreenId::HOME && !display_.isDimmed() &&
+        settings_.get().wallpaperId == 4 && wallpaper_.isGif()) {
         if (wallpaper_.tickAnimation()) {
             dirty_ = true;
         }
     }
 
-    uint32_t interval = (screen_ == ScreenId::HOME || screen_ == ScreenId::SENSORS ||
-                         screen_ == ScreenId::CONNECT || screen_ == ScreenId::HA_LIST ||
-                         screen_ == ScreenId::MUSIC_CONTROL) ? 500 : 1000;
-    if (dirty_ || (now - lastPeriodicDrawMs_) >= interval) {
+    // Event-driven redraw triggers (avoid blind 500ms full-frame SPI redraws)
+    if (screen_ == ScreenId::HOME) {
+        DateTime dt = clock_.now();
+        if (dt.minute != lastDrawnMinute_ || dt.hour != lastDrawnHour_ || dt.day != lastDrawnDay_) {
+            dirty_ = true;
+        }
+        uint32_t statusInterval = topbarVisible_ ? 1000 : 5000;
+        if ((now - lastHomeStatusMs_) >= statusInterval) {
+            lastHomeStatusMs_ = now;
+            bool wifiConn = wifi_.isConnected();
+            PowerStatus ps = power_.readStatus();
+            if (wifiConn != lastWifiConnected_ ||
+                ps.usbConnected != lastUsbConnected_ ||
+                ps.batteryPercent != lastBatteryPct_) {
+                dirty_ = true;
+            }
+        }
+    } else if (screen_ == ScreenId::SENSORS) {
+        if (sensors_.consumeDataUpdated()) {
+            dirty_ = true;
+        }
+    } else if (screen_ == ScreenId::CONNECT) {
+        if ((now - lastPeriodicDrawMs_) >= 2000) {
+            dirty_ = true;
+        }
+    } else {
+        // Other screens are driven by input / HA / BLE events; 5s fallback keeps status icons fresh
+        if ((now - lastPeriodicDrawMs_) >= 5000) {
+            dirty_ = true;
+        }
+    }
+
+    if (dirty_) {
         lastPeriodicDrawMs_ = now;
         dirty_ = false;
+        if (screen_ == ScreenId::HOME) {
+            DateTime dt = clock_.now();
+            lastDrawnHour_ = dt.hour;
+            lastDrawnMinute_ = dt.minute;
+            lastDrawnDay_ = dt.day;
+            lastWifiConnected_ = wifi_.isConnected();
+            PowerStatus ps = power_.readStatus();
+            lastUsbConnected_ = ps.usbConnected;
+            lastBatteryPct_ = ps.batteryPercent;
+        }
         render();
     }
 }
@@ -270,7 +329,9 @@ void UIManager::handleAppPageInput(InputEvent ev, ScreenId prevPage, ScreenId ne
             if (ble_.state() == BleState::OFF) {
                 settings_.get().bleEnabled = true;
                 settings_.save();
-                ble_.setEnabled(true);
+                ble_.requestAdvertising(BLEManager::USE_HID_MEDIA, BLEManager::DEFAULT_ADV_WINDOW_MS);
+            } else if (ble_.state() == BleState::STANDBY) {
+                ble_.requestAdvertising(BLEManager::USE_HID_MEDIA, BLEManager::DEFAULT_ADV_WINDOW_MS);
             }
         }
         screen_ = enterTarget;
@@ -385,9 +446,12 @@ void UIManager::handleMenuInput(InputEvent ev) {
                 screen_ = ScreenId::HA_LIST;
                 break;
             case 1:
+                sensorSel_ = 0;
+                uiSensorMask_ = SensorManager::SENSOR_NONE;
                 screen_ = ScreenId::SENSORS;
                 break;
             case 2:
+                connectSel_ = 0;
                 screen_ = ScreenId::CONNECT;
                 break;
             case 3:
@@ -408,23 +472,38 @@ void UIManager::handleMenuInput(InputEvent ev) {
 }
 
 void UIManager::handleSensorsInput(InputEvent ev) {
-    if (ev == InputEvent::PRESS || ev == InputEvent::LONG_PRESS) {
+    if (ev == InputEvent::ROTATE_RIGHT || ev == InputEvent::ROTATE_LEFT) {
+        sensorSel_ = (sensorSel_ == 0) ? 1 : 0;
+        haptic_.click();
+    } else if (ev == InputEvent::PRESS) {
+        uint8_t bit = (sensorSel_ == 0) ? SensorManager::SENSOR_BMP280 : SensorManager::SENSOR_QMI8658;
+        uiSensorMask_ ^= bit;
+        sensors_.setClientDemand(SensorManager::CLIENT_UI_SENSORS, uiSensorMask_);
+        haptic_.confirm();
+    } else if (ev == InputEvent::LONG_PRESS) {
+        uiSensorMask_ = SensorManager::SENSOR_NONE;
+        sensors_.setClientDemand(SensorManager::CLIENT_UI_SENSORS, SensorManager::SENSOR_NONE);
         screen_ = ScreenId::MENU;
         haptic_.click();
     }
 }
 
 void UIManager::handleConnectInput(InputEvent ev) {
-    if (ev == InputEvent::PRESS) {
-        if (ble_.state() != BleState::OFF) {
-            ble_.sendCommand("PING_BTN");
-            haptic_.confirm();
-        } else if (wifi_.isConnected()) {
-            clock_.startNtpSync(7 * 3600);
-            haptic_.confirm();
+    if (ev == InputEvent::ROTATE_RIGHT || ev == InputEvent::ROTATE_LEFT) {
+        connectSel_ = (connectSel_ == 0) ? 1 : 0;
+        haptic_.click();
+    } else if (ev == InputEvent::PRESS) {
+        AppSettings& cfg = settings_.get();
+        if (connectSel_ == 0) {
+            cfg.wifiEnabled = !cfg.wifiEnabled;
+            settings_.save();
+            wifi_.applyEnabled(cfg.wifiEnabled);
         } else {
-            haptic_.click();
+            cfg.bleEnabled = !cfg.bleEnabled;
+            settings_.save();
+            ble_.setEnabled(cfg.bleEnabled);
         }
+        haptic_.confirm();
     } else if (ev == InputEvent::LONG_PRESS) {
         screen_ = ScreenId::MENU;
         haptic_.click();
@@ -1164,37 +1243,70 @@ void UIManager::drawSensors(TFT_eSprite& s) {
     useFont(s, FontSlot::VN14);
     s.setTextDatum(MR_DATUM);
     s.setTextColor(COL_MUTED, COL_BAR_BG, false);
-    s.drawString("Giữ:Quay lại", DisplayDriver::WIDTH - 6, 12);
+    s.drawString("Bấm:Bật/Tắt · Giữ:Thoát", DisplayDriver::WIDTH - 6, 12);
 
     const SensorData& sd = sensors_.data();
     char buf[64];
 
-    s.fillRoundRect(6, 27, DisplayDriver::WIDTH - 12, 46, 6, COL_CARD_BG);
+    // Card 0: BMP280
+    bool bmpSel = (sensorSel_ == 0);
+    bool bmpOn  = ((uiSensorMask_ & SensorManager::SENSOR_BMP280) != 0) || sensors_.isBmpActive();
+    uint16_t bmpBg = bmpSel ? COL_HIGHLIGHT : COL_CARD_BG;
+    s.fillRoundRect(6, 27, DisplayDriver::WIDTH - 12, 46, 6, bmpBg);
     s.setTextDatum(ML_DATUM);
-    s.setTextColor(TFT_CYAN, COL_CARD_BG, false);
+    s.setTextColor(TFT_CYAN, bmpBg, false);
     s.drawString("Môi trường (BMP280)", 14, 39);
-    if (sd.bmpReady) {
-        snprintf(buf, sizeof(buf), "Nhiệt: %.1f°C · Áp: %.1f hPa", sd.temperatureC, sd.pressureHpa);
-        s.setTextColor(TFT_WHITE, COL_CARD_BG, false);
-        s.drawString(buf, 14, 59);
-    } else {
-        s.setTextColor(COL_SUNDAY, COL_CARD_BG, false);
+
+    uint16_t bmpPillBg = bmpOn ? COL_GREEN_BG : COL_OFF_BG;
+    uint16_t bmpPillFg = bmpOn ? COL_GREEN_SOFT : COL_MUTED;
+    s.fillRoundRect(DisplayDriver::WIDTH - 52, 31, 40, 16, 4, bmpPillBg);
+    s.setTextDatum(MC_DATUM);
+    s.setTextColor(bmpPillFg, bmpPillBg, false);
+    s.drawString(bmpOn ? "BẬT" : "TẮT", DisplayDriver::WIDTH - 32, 39);
+
+    s.setTextDatum(ML_DATUM);
+    if (!sd.bmpReady) {
+        s.setTextColor(COL_SUNDAY, bmpBg, false);
         s.drawString("Không tìm thấy cảm biến", 14, 59);
+    } else if (!bmpOn) {
+        s.setTextColor(COL_MUTED, bmpBg, false);
+        s.drawString("Đang tắt · Bấm để bật đo", 14, 59);
+    } else {
+        snprintf(buf, sizeof(buf), "Nhiệt: %.1f°C · Áp: %.1f hPa", sd.temperatureC, sd.pressureHpa);
+        s.setTextColor(TFT_WHITE, bmpBg, false);
+        s.drawString(buf, 14, 59);
     }
 
-    s.fillRoundRect(6, 78, DisplayDriver::WIDTH - 12, 50, 6, COL_CARD_BG);
-    s.setTextColor(TFT_YELLOW, COL_CARD_BG, false);
-    s.drawString("Gia tốc & Con quay (QMI8658C)", 14, 90);
-    if (sd.qmiReady) {
+    // Card 1: QMI8658C
+    bool qmiSel = (sensorSel_ == 1);
+    bool qmiOn  = ((uiSensorMask_ & SensorManager::SENSOR_QMI8658) != 0) || sensors_.isQmiActive();
+    uint16_t qmiBg = qmiSel ? COL_HIGHLIGHT : COL_CARD_BG;
+    s.fillRoundRect(6, 78, DisplayDriver::WIDTH - 12, 50, 6, qmiBg);
+    s.setTextDatum(ML_DATUM);
+    s.setTextColor(TFT_YELLOW, qmiBg, false);
+    s.drawString("6 trục (QMI8658C)", 14, 90);
+
+    uint16_t qmiPillBg = qmiOn ? COL_GREEN_BG : COL_OFF_BG;
+    uint16_t qmiPillFg = qmiOn ? COL_GREEN_SOFT : COL_MUTED;
+    s.fillRoundRect(DisplayDriver::WIDTH - 52, 82, 40, 16, 4, qmiPillBg);
+    s.setTextDatum(MC_DATUM);
+    s.setTextColor(qmiPillFg, qmiPillBg, false);
+    s.drawString(qmiOn ? "BẬT" : "TẮT", DisplayDriver::WIDTH - 32, 90);
+
+    s.setTextDatum(ML_DATUM);
+    if (!sd.qmiReady) {
+        s.setTextColor(COL_SUNDAY, qmiBg, false);
+        s.drawString("Không tìm thấy cảm biến", 14, 108);
+    } else if (!qmiOn) {
+        s.setTextColor(COL_MUTED, qmiBg, false);
+        s.drawString("Đang tắt · Bấm để bật đo", 14, 111);
+    } else {
         snprintf(buf, sizeof(buf), "G: %.2f, %.2f, %.2f g", sd.ax, sd.ay, sd.az);
-        s.setTextColor(TFT_WHITE, COL_CARD_BG, false);
+        s.setTextColor(TFT_WHITE, qmiBg, false);
         s.drawString(buf, 14, 106);
         snprintf(buf, sizeof(buf), "Q: %.0f, %.0f, %.0f dps", sd.gx, sd.gy, sd.gz);
-        s.setTextColor(COL_MUTED, COL_CARD_BG, false);
+        s.setTextColor(COL_MUTED, qmiBg, false);
         s.drawString(buf, 14, 120);
-    } else {
-        s.setTextColor(COL_SUNDAY, COL_CARD_BG, false);
-        s.drawString("Không tìm thấy cảm biến", 14, 108);
     }
 }
 
@@ -1208,36 +1320,83 @@ void UIManager::drawConnect(TFT_eSprite& s) {
     useFont(s, FontSlot::VN14);
     s.setTextDatum(MR_DATUM);
     s.setTextColor(COL_MUTED, COL_BAR_BG, false);
-    s.drawString("Giữ:Quay lại", DisplayDriver::WIDTH - 6, 12);
+    s.drawString("Bấm:Bật/Tắt · Giữ:Thoát", DisplayDriver::WIDTH - 6, 12);
 
+    const AppSettings& cfg = settings_.get();
     char buf[64];
 
-    s.fillRoundRect(6, 27, DisplayDriver::WIDTH - 12, 48, 6, COL_CARD_BG);
+    // Card 0: Wi-Fi
+    bool wifiSel = (connectSel_ == 0);
+    bool wifiOn  = cfg.wifiEnabled;
+    uint16_t wifiBg = wifiSel ? COL_HIGHLIGHT : COL_CARD_BG;
+    s.fillRoundRect(6, 27, DisplayDriver::WIDTH - 12, 48, 6, wifiBg);
     s.setTextDatum(ML_DATUM);
-    String curSsid = wifi_.connectedSsid();
-    if (wifi_.isConnected()) {
-        snprintf(buf, sizeof(buf), "Wi-Fi: %s (%lddBm)", curSsid.c_str(), static_cast<long>(wifi_.rssi()));
-        s.setTextColor(COL_GREEN_SOFT, COL_CARD_BG, false);
+    if (!wifiOn) {
+        s.setTextColor(TFT_CYAN, wifiBg, false);
+        s.drawString("Wi-Fi 2.4GHz", 14, 40);
+    } else if (wifi_.isConnected()) {
+        String curSsid = wifi_.connectedSsid();
+        char ssidBuf[24];
+        truncateUtf8Px(s, curSsid.c_str(), 120, ssidBuf, sizeof(ssidBuf));
+        snprintf(buf, sizeof(buf), "Wi-Fi: %s", ssidBuf);
+        s.setTextColor(COL_GREEN_SOFT, wifiBg, false);
+        s.drawString(buf, 14, 40);
     } else {
-        snprintf(buf, sizeof(buf), "Wi-Fi: Chưa kết nối");
-        s.setTextColor(COL_SUNDAY, COL_CARD_BG, false);
+        s.setTextColor(COL_SUNDAY, wifiBg, false);
+        s.drawString("Wi-Fi: Đang kết nối...", 14, 40);
     }
-    s.drawString(buf, 12, 40);
-    snprintf(buf, sizeof(buf), "IP: %s · NTP: %s",
-             wifi_.ipString().c_str(), wifi_.isNtpSynced() ? "OK" : "--");
-    s.setTextColor(TFT_WHITE, COL_CARD_BG, false);
-    s.drawString(buf, 12, 60);
 
-    s.fillRoundRect(6, 80, DisplayDriver::WIDTH - 12, 48, 6, COL_CARD_BG);
+    uint16_t wifiPillBg = wifiOn ? COL_GREEN_BG : COL_OFF_BG;
+    uint16_t wifiPillFg = wifiOn ? COL_GREEN_SOFT : COL_MUTED;
+    s.fillRoundRect(DisplayDriver::WIDTH - 52, 31, 40, 16, 4, wifiPillBg);
+    s.setTextDatum(MC_DATUM);
+    s.setTextColor(wifiPillFg, wifiPillBg, false);
+    s.drawString(wifiOn ? "BẬT" : "TẮT", DisplayDriver::WIDTH - 32, 39);
+
+    s.setTextDatum(ML_DATUM);
+    if (!wifiOn) {
+        s.setTextColor(COL_MUTED, wifiBg, false);
+        s.drawString("Đang tắt · Bấm để bật Wi-Fi", 14, 60);
+    } else {
+        snprintf(buf, sizeof(buf), "IP: %s · %lddBm",
+                 wifi_.ipString().c_str(), static_cast<long>(wifi_.rssi()));
+        s.setTextColor(TFT_WHITE, wifiBg, false);
+        s.drawString(buf, 14, 60);
+    }
+
+    // Card 1: Bluetooth BLE
+    bool bleSel  = (connectSel_ == 1);
+    bool bleOn   = cfg.bleEnabled;
     bool bleConn = (ble_.state() == BleState::CONNECTED);
-    bool bleOn   = (ble_.state() != BleState::OFF);
-    snprintf(buf, sizeof(buf), "BLE: %s · ACK: %lu",
-             bleConn ? "Đã nối" : (bleOn ? "Đang phát" : "Tắt"),
-             static_cast<unsigned long>(ble_.ackCount()));
-    s.setTextColor(bleConn ? COL_GREEN_SOFT : TFT_CYAN, COL_CARD_BG, false);
-    s.drawString(buf, 12, 93);
-    s.setTextColor(COL_MUTED, COL_CARD_BG, false);
-    s.drawString("Nhấn nút: gửi PING / đồng bộ NTP", 12, 113);
+    uint16_t bleBg = bleSel ? COL_HIGHLIGHT : COL_CARD_BG;
+    s.fillRoundRect(6, 80, DisplayDriver::WIDTH - 12, 48, 6, bleBg);
+    s.setTextDatum(ML_DATUM);
+    s.setTextColor(bleConn ? COL_GREEN_SOFT : TFT_YELLOW, bleBg, false);
+    s.drawString("Bluetooth BLE", 14, 93);
+
+    uint16_t blePillBg = bleOn ? COL_GREEN_BG : COL_OFF_BG;
+    uint16_t blePillFg = bleOn ? COL_GREEN_SOFT : COL_MUTED;
+    s.fillRoundRect(DisplayDriver::WIDTH - 52, 84, 40, 16, 4, blePillBg);
+    s.setTextDatum(MC_DATUM);
+    s.setTextColor(blePillFg, blePillBg, false);
+    s.drawString(bleOn ? "BẬT" : "TẮT", DisplayDriver::WIDTH - 32, 92);
+
+    s.setTextDatum(ML_DATUM);
+    if (!bleOn) {
+        s.setTextColor(COL_MUTED, bleBg, false);
+        s.drawString("Đang tắt · Bấm để bật BLE", 14, 113);
+    } else if (bleConn) {
+        snprintf(buf, sizeof(buf), "Đã nối ĐT · ACK: %lu", static_cast<unsigned long>(ble_.ackCount()));
+        s.setTextColor(TFT_WHITE, bleBg, false);
+        s.drawString(buf, 14, 113);
+    } else if (ble_.state() == BleState::ADVERTISING) {
+        snprintf(buf, sizeof(buf), "Đang phát (%lus) · 0dBm", static_cast<unsigned long>(ble_.advRemainingSec()));
+        s.setTextColor(TFT_WHITE, bleBg, false);
+        s.drawString(buf, 14, 113);
+    } else {
+        s.setTextColor(COL_MUTED, bleBg, false);
+        s.drawString("Chờ (Standby) · Vào Nhạc để nối", 14, 113);
+    }
 }
 
 void UIManager::drawSettings(TFT_eSprite& s) {

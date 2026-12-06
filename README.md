@@ -154,3 +154,16 @@ Tất cả thông tin nhạy cảm (mật khẩu Wi-Fi, URL & Long-Lived Access 
   * Thêm mục hình nền thứ 5 (`Tùy chỉnh`) trong `SettingsManager`.
 * **Web Dashboard (`POST /api/wallpaper`, `POST /api/wallpaper/delete`):**
   * Thẻ **Hình nền tùy chỉnh (Ảnh & GIF động)** trong tab **Thiết bị**: ảnh tĩnh (JPG/PNG/WebP) được trình duyệt tự cover-crop về `240×135`, có thanh chỉnh **độ tối nền (0–70%)** và khung xem trước trực tiếp cùng chữ đồng hồ; hỗ trợ upload file `.gif` và xóa hình nền tùy chỉnh.
+
+### 6.10. Tối ưu năng lượng — Giai đoạn 1 & 2 (Power Management Refactoring)
+* **Cảm biến theo nhu cầu (`SensorManager` Demand-Based):**
+  * Mặc định đưa `BMP280` về `MODE_SLEEP` và `QMI8658C` về standby (`CTRL7 = 0x00`), chỉ đo (`MODE_FORCED` / bật 6 trục) khi có client yêu cầu (`acquire()`/`release()`/`requestTemporary()`), dễ mở rộng cho plugin tương lai.
+  * Trang `Cảm biến chi tiết` trên màn hình hỗ trợ xoay chọn và **BẬT/TẮT độc lập từng cảm biến** (`BMP280` / `QMI8658C`), tự tắt khi thoát trang hoặc tắt màn hình.
+  * Web `GET /api/status` chỉ đọc thuần túy (không tự đánh thức cảm biến), hiển thị trạng thái thực **`Đang ngủ` / `Đang đo`** và thêm nút **`Đo 10s`** (`POST /api/sensors`).
+* **Home Assistant & UI Redraw hướng sự kiện:**
+  * `HAManager` chuyển `ha_task` sang `ulTaskNotifyTake()` + `xTaskNotifyGive()`, đánh thức tức thì khi bấm lệnh thay vì polling `15 ms`.
+  * `UIManager` bỏ cưỡng bức vẽ lại toàn khung hình mỗi `500 ms` ở `HOME` (chỉ vẽ khi đổi phút, có input, GIF frame hoặc thay đổi trạng thái Wi-Fi/Pin).
+  * Trang `Kết nối Wi-Fi & BLE` hỗ trợ xoay chọn và **BẬT/TẮT trực tiếp Wi-Fi & BLE** không cần vào *Cài đặt hệ thống*.
+* **Display Dim & BLE tiết kiệm pin (Giai đoạn 2):**
+  * Thêm bước giảm sáng (`DisplayDriver::dim(20%)`) và tạm dừng GIF ở nửa thời gian timeout (`timeout ≥ 10s`) trước khi tắt hẳn `ST7789 SLPIN`.
+  * `BLEManager` tách mục đích sử dụng (`USE_HID_MEDIA`, `USE_APP_COMM`, `USE_MANUAL`), hạ TX power từ `+6 dBm` xuống **`0 dBm`**, giãn advertising interval (`200–400 ms`), giới hạn cửa sổ quảng bá **60 giây** rồi tự chuyển sang `STANDBY`, và tối ưu connection params (`30–60 ms`, `slave latency = 4`).

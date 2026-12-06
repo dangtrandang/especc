@@ -43,8 +43,33 @@ bool DisplayDriver::begin(uint8_t initialBrightnessPercent) {
 void DisplayDriver::setBrightness(uint8_t percent) {
     if (percent > 100) percent = 100;
     brightnessPercent_ = percent;
-    if (!asleep_) {
+    if (!asleep_ && !dimmed_) {
         uint32_t duty = (static_cast<uint32_t>(percent) * 255U) / 100U;
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+        ledcWrite(BoardPins::PIN_TFT_BL, duty);
+#else
+        ledcWrite(BoardPins::PWM_CH_BACKLIGHT, duty);
+#endif
+    }
+}
+
+void DisplayDriver::dim(uint8_t dimPercent) {
+    if (asleep_ || dimmed_) return;
+    uint8_t target = (dimPercent < brightnessPercent_) ? dimPercent : brightnessPercent_;
+    uint32_t duty = (static_cast<uint32_t>(target) * 255U) / 100U;
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+    ledcWrite(BoardPins::PIN_TFT_BL, duty);
+#else
+    ledcWrite(BoardPins::PWM_CH_BACKLIGHT, duty);
+#endif
+    dimmed_ = true;
+}
+
+void DisplayDriver::undim() {
+    if (!dimmed_) return;
+    dimmed_ = false;
+    if (!asleep_) {
+        uint32_t duty = (static_cast<uint32_t>(brightnessPercent_) * 255U) / 100U;
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
         ledcWrite(BoardPins::PIN_TFT_BL, duty);
 #else
@@ -72,15 +97,20 @@ void DisplayDriver::sleep() {
     ledcWrite(BoardPins::PWM_CH_BACKLIGHT, 0);
 #endif
     tft_.writecommand(0x10); // ST7789 SLPIN
+    dimmed_ = false;
     asleep_ = true;
     Serial.println("[DISPLAY] Screen asleep (BL=0%, ST7789 SLPIN)");
 }
 
 void DisplayDriver::wake() {
-    if (!asleep_) return;
+    if (!asleep_) {
+        undim();
+        return;
+    }
     tft_.writecommand(0x11); // ST7789 SLPOUT
     delay(15);
     asleep_ = false;
+    dimmed_ = false;
     uint32_t duty = (static_cast<uint32_t>(brightnessPercent_) * 255U) / 100U;
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
     ledcWrite(BoardPins::PIN_TFT_BL, duty);
