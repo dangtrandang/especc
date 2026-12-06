@@ -234,8 +234,8 @@ Tất cả thông tin nhạy cảm (mật khẩu Wi-Fi, URL & Long-Lived Access 
 * **Mô phỏng & Hành vi (`PetModel` + `PetBrain`):**
   * Quản lý 5 chỉ số `0–100` (`Hunger`, `Happiness`, `Energy`, `Cleanliness`, `Affection`) cập nhật theo `dt` thực tế (không phụ thuộc FPS, tiếp tục sống ở nền khi mở app khác), kèm cooldown chống spam và hành vi tự động (tự chớp mắt, đi dạo, ngủ khi cạn năng lượng).
 * **Giao diện & Tương tác phần cứng (`PetUI` + `PetApp` + `SensorManager::CLIENT_PET`):**
-  * Tích hợp thành trang thứ 5 trên **App Icon Carousel** (**Đồng hồ** ↔ **Lịch** ↔ **Home Assistant** ↔ **Điều khiển nhạc** ↔ **Thú cưng**); `Enter` vào app, `Hold` thoát về Carousel (đồng nhất toàn hệ thống), tự nhả Smooth Font (`FontSlot::NONE`) khi vẽ Pet.
-  * Thanh menu đáy 5 nút (`FEED | PET | PLAY | SLP/WKE | INFO`), `INFO` hiển thị chi tiết 5 chỉ số + pin + nhiệt độ `BMP280` on-demand; phản hồi rung Haptic phân biệt thao tác & lắc.
+  * Tích hợp thành trang thứ 5 trên **App Icon Carousel** (**Đồng hồ** ↔ **Lịch** ↔ **Home Assistant** ↔ **Điều khiển nhạc** ↔ **Thú cưng**); `Enter` vào app, `Hold` thoát về Carousel (đồng nhất toàn hệ thống), Việt hóa 100% bằng Smooth Font `vn_font_14` có sẵn.
+  * Top HUD (`No`, `Vui`, `NL`), thanh menu đáy 5 nút (`Ăn | Vuốt | Chơi | Ngủ/Dậy | Xem`), trang `Xem` hiển thị đủ 5 chỉ số (`Độ no`, `Vui vẻ`, `Năng lượng`, `Sạch sẽ`, `Thân thiết`) + pin + nhiệt độ `BMP280` on-demand, toast phản hồi tiếng Việt và phản hồi rung Haptic phân biệt thao tác & lắc.
   * `QMI8658C` chạy **25 Hz** qua `CLIENT_PET` (lọc nghiêng trái/phải & lắc) **chỉ khi đang mở Pet và màn hình sáng**; tự `release()` ngay khi thoát Pet, vào `DIM` hoặc `SCREEN_OFF` mà không ảnh hưởng các client khác.
 * **Lưu trữ NVS + RTC & Tài nguyên (`PetStorage`):**
   * Dùng namespace NVS riêng `"pet_v1"` (debounce 60s + exponential backoff khi lỗi, checkpoint 15 phút) kết hợp `RTC_NOINIT_ATTR` (magic `PETS` + FNV-1a checksum) để giữ trạng thái và mô phỏng thời gian offline (clamp tối đa 24h) qua mọi đường Deep Sleep của `firmware_v1` mà không ghi đè đồng hồ `ClockManager`.
