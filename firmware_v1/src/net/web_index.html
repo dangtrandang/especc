@@ -361,22 +361,28 @@ input[type=range]{width:100%;accent-color:var(--ac);cursor:pointer}
         <div class="kv"><span class="kv-l">Power Profile</span><span class="kv-v" id="spMode">--</span></div>
         <div class="kv"><span class="kv-l">Power State</span><span class="kv-v" id="spState">--</span></div>
         <div class="kv"><span class="kv-l">CPU Profile</span><span class="kv-v" id="spCpuProf">AUTO</span></div>
-        <div class="kv"><span class="kv-l">Light Sleep / Deep Sleep</span><span class="kv-v" id="spSleep">Tắt / Không bật</span></div>
+        <div class="kv"><span class="kv-l">Auto Deep Sleep / Wi-Fi Nap</span><span class="kv-v" id="spSleep">--</span></div>
         <div class="kv"><span class="kv-l">Wi-Fi Power Save</span><span class="kv-v" id="spWifiPs">--</span></div>
         <div class="kv"><span class="kv-l">Bluetooth BLE</span><span class="kv-v" id="spBleSt">--</span></div>
         <div class="kv"><span class="kv-l">Cảm biến (BMP280 / QMI8658C)</span><span class="kv-v" id="spSensSt">--</span></div>
       </div>
     </div>
 
-    <!-- CARD 4: POWER CONTROL (FUTURE-READY) -->
+    <!-- CARD 4: POWER & SLEEP CONTROL -->
     <div class="card">
       <div class="card-h">
-        <div><div class="card-t">4. Power Control &amp; Runtime</div><div class="card-s">Cấu hình hiện hành · Khung điều khiển CPU / Power Profile dành cho nâng cấp tiếp theo (không bật Deep Sleep)</div></div>
-        <span class="pill">Chỉ xem (Auto)</span>
+        <div><div class="card-t">4. Điều khiển Nguồn &amp; Ngủ sâu</div><div class="card-s">Lưu NVS trực tiếp · Tự tắt sâu &amp; Wi-Fi Nap áp dụng khi chạy pin &amp; tắt màn hình</div></div>
+        <span class="pill ok">Điều khiển trực tiếp</span>
       </div>
       <div class="grid2">
-        <div class="field"><label>CPU Profile (khóa — GĐ nâng cấp sau)</label><select disabled><option selected>AUTO (USB 240MHz · Pin 160MHz)</option><option>240 MHz (Hiệu năng)</option><option>160 MHz (Cân bằng)</option><option>80 MHz (Tiết kiệm)</option></select></div>
-        <div class="field"><label>Power Profile (khóa — GĐ nâng cấp sau)</label><select disabled><option selected>AUTO (Tự chuyển theo cáp USB)</option><option>Performance</option><option>Eco Battery</option></select></div>
+        <div class="field"><label>Tự tắt sâu (Auto Deep Sleep)</label><select id="spAutoDeep" onchange="post('/api/system',{autoDeepSleepHours:+this.value},'Đã lưu Tự tắt sâu')"><option value="0">Tắt</option><option value="3">3 giờ</option><option value="6">6 giờ</option></select></div>
+        <div class="field"><label>Ngủ Wi-Fi khi tắt màn hình (Wi-Fi Nap)</label><select id="spWifiNap" onchange="post('/api/system',{wifiNapSec:+this.value},'Đã lưu Wi-Fi Nap')"><option value="0">Tắt</option><option value="60">60 giây</option><option value="120">120 giây</option><option value="300">300 giây</option></select></div>
+      </div>
+      <div class="btns" style="margin-top:6px">
+        <button class="btn sm pri" onclick="syncBrowserClock()">Đồng bộ giờ trình duyệt</button>
+        <button class="btn sm" onclick="post('/api/wifi',{ntp:true},'Đang đồng bộ giờ NTP...')">Đồng bộ NTP</button>
+        <button class="btn sm" onclick="confirmReboot()">Khởi động lại</button>
+        <button class="btn sm err" onclick="confirmDeepSleep()">Đưa vào Deep Sleep</button>
       </div>
     </div>
 
@@ -464,7 +470,17 @@ input[type=range]{width:100%;accent-color:var(--ac);cursor:pointer}
         <div class="btns">
           <button class="btn sm ok" onclick="post('/api/ble',{enabled:true},'Đã bật BLE')">Bật BLE</button>
           <button class="btn sm" onclick="post('/api/ble',{enabled:false},'Đã tắt BLE')">Tắt BLE</button>
+          <button class="btn sm" onclick="post('/api/ble',{advertise:true},'Đang quảng bá BLE 60s')">Quảng bá 60s</button>
           <button class="btn sm pri" onclick="post('/api/ble',{send:g('bleCmd').value||'PING_WEB'},'Đã gửi lệnh BLE')">Gửi lệnh</button>
+        </div>
+        <div class="field" style="margin-top:10px"><label>Điều khiển nhạc (BLE HID Media Keys)</label>
+          <div class="btns" style="margin-top:4px">
+            <button class="btn sm" onclick="post('/api/ble',{media:'prev'},'HID: Bài trước')">⏮ Trước</button>
+            <button class="btn sm pri" onclick="post('/api/ble',{media:'play'},'HID: Phát / Tạm dừng')">⏯ Phát/Dừng</button>
+            <button class="btn sm" onclick="post('/api/ble',{media:'next'},'HID: Bài tiếp')">⏭ Tiếp</button>
+            <button class="btn sm" onclick="post('/api/ble',{media:'vol_down'},'HID: Giảm âm lượng')">🔉 Vol-</button>
+            <button class="btn sm" onclick="post('/api/ble',{media:'vol_up'},'HID: Tăng âm lượng')">🔊 Vol+</button>
+          </div>
         </div>
       </div>
     </div>
@@ -1039,7 +1055,11 @@ async function refresh(){
     g('spMode').textContent=d.power.mode||'--';
     g('spState').textContent=d.power.state||'--';
     g('spCpuProf').textContent=d.power.cpuProfile||'AUTO';
-    g('spSleep').textContent=(d.power.lightSleep?'Bật':'Tắt')+' / '+(d.power.deepSleep?'Bật':'Không bật');
+    const adsH=d.power.autoDeepSleepHours||0;
+    const napS=d.power.wifiNapSec||0;
+    g('spSleep').textContent=(adsH>0?(adsH+' giờ'):'Tắt')+' / '+(napS>0?(napS+'s'):'Tắt');
+    if(document.activeElement!==g('spAutoDeep')) g('spAutoDeep').value=String(adsH);
+    if(document.activeElement!==g('spWifiNap')) g('spWifiNap').value=String(napS);
     g('spWifiPs').textContent=(d.wifi.connected?'OK · ':'')+(d.power.wifiSleep||'--');
     g('spBleSt').textContent=d.ble.state||'--';
     g('spSensSt').textContent=(d.sensors.bmpActive?'Đang đo':'Ngủ')+' / '+(d.sensors.qmiActive?'Đang đo':'Ngủ');
@@ -1101,6 +1121,20 @@ async function refresh(){
     setPill('topBadge','Mất kết nối','err');
   }
   busy=false;
+}
+function syncBrowserClock(){
+  const n=new Date();
+  post('/api/system',{datetime:{year:n.getFullYear(),month:n.getMonth()+1,day:n.getDate(),hour:n.getHours(),minute:n.getMinutes(),second:n.getSeconds()}},'Đã đồng bộ ngày giờ từ trình duyệt');
+}
+function confirmDeepSleep(){
+  if(confirm('Đưa TS-ESP32-S3 vào Deep Sleep ngay bây giờ? (Nhấn nút xoay trên mạch để bật lại)')){
+    post('/api/system',{deepSleep:true},'Đang đưa máy vào Deep Sleep...');
+  }
+}
+function confirmReboot(){
+  if(confirm('Khởi động lại TS-ESP32-S3?')){
+    post('/api/system',{reboot:true},'Đang khởi động lại...');
+  }
 }
 refresh();
 setInterval(refresh,2000);

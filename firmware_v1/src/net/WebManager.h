@@ -36,6 +36,7 @@ public:
     void update();
     void stop();
     bool isRunning() const { return running_; }
+    bool consumePowerOffRequest();
 
 private:
     void registerRoutes();
@@ -62,6 +63,7 @@ private:
     String otaErrMsg_;
     bool wallError_ = false;
     String wallErrMsg_;
+    bool powerOffRequested_ = false;
 
     WebServer server_{80};
     bool running_ = false;

@@ -79,6 +79,12 @@ void WebManager::stop() {
     }
 }
 
+bool WebManager::consumePowerOffRequest() {
+    if (!powerOffRequested_) return false;
+    powerOffRequested_ = false;
+    return true;
+}
+
 void WebManager::handleRoot() {
     server_.sendHeader("Content-Encoding", "gzip");
     server_.sendHeader("Cache-Control", "no-cache");
@@ -446,6 +452,21 @@ void WebManager::handleBle() {
         ble_.sendCommand(doc["send"].as<const char*>());
         ui_.forceRedraw();
     }
+    if (doc["advertise"] | false) {
+        settings_.get().bleEnabled = true;
+        settings_.save();
+        ble_.requestAdvertising(BLEManager::USE_MANUAL, BLEManager::DEFAULT_ADV_WINDOW_MS);
+        ui_.forceRedraw();
+    }
+    if (doc["media"].is<const char*>()) {
+        const char* mk = doc["media"].as<const char*>();
+        if (strcmp(mk, "prev") == 0)          ble_.sendMediaKey(MediaKey::PREV);
+        else if (strcmp(mk, "play") == 0)     ble_.sendMediaKey(MediaKey::PLAY_PAUSE);
+        else if (strcmp(mk, "next") == 0)     ble_.sendMediaKey(MediaKey::NEXT);
+        else if (strcmp(mk, "vol_down") == 0) ble_.sendMediaKey(MediaKey::VOL_DOWN);
+        else if (strcmp(mk, "vol_up") == 0)   ble_.sendMediaKey(MediaKey::VOL_UP);
+        ui_.forceRedraw();
+    }
     server_.send(200, "application/json", "{\"ok\":true}");
 }
 
@@ -551,10 +572,70 @@ void WebManager::handleSensors() {
 
 void WebManager::handleSystem() {
     JsonDocument doc;
-    if (deserializeJson(doc, server_.arg("plain")) == DeserializationError::Ok && (doc["reboot"] | false)) {
-        server_.send(200, "application/json", "{\"ok\":true}");
+    if (deserializeJson(doc, server_.arg("plain")) != DeserializationError::Ok) {
+        server_.send(400, "application/json", "{\"ok\":false}");
+        return;
+    }
+    bool handled = false;
+    bool saveNeeded = false;
+    AppSettings& cfg = settings_.get();
+
+    if (doc["autoDeepSleepHours"].is<int>()) {
+        int h = doc["autoDeepSleepHours"].as<int>();
+        if (h == 0 || h == 3 || h == 6) {
+            cfg.autoDeepSleepHours = static_cast<uint8_t>(h);
+            saveNeeded = true;
+            handled = true;
+        }
+    }
+    if (doc["wifiNapSec"].is<int>()) {
+        int s = doc["wifiNapSec"].as<int>();
+        if (s == 0 || s == 60 || s == 120 || s == 300) {
+            cfg.wifiNapTimeoutSec = static_cast<uint16_t>(s);
+            saveNeeded = true;
+            handled = true;
+        }
+    }
+    if (doc["datetime"].is<JsonObject>()) {
+        JsonObject dt = doc["datetime"].as<JsonObject>();
+        int yr  = dt["year"]   | 0;
+        int mo  = dt["month"]  | 0;
+        int dy  = dt["day"]    | 0;
+        int hr  = dt["hour"]   | -1;
+        int mi  = dt["minute"] | -1;
+        int sc  = dt["second"] | 0;
+        if (yr >= 2020 && yr <= 2099 && mo >= 1 && mo <= 12 && dy >= 1 && dy <= 31 &&
+            hr >= 0 && hr <= 23 && mi >= 0 && mi <= 59 && sc >= 0 && sc <= 59) {
+            clock_.setDateTime(static_cast<uint16_t>(yr), static_cast<uint8_t>(mo),
+                               static_cast<uint8_t>(dy), static_cast<uint8_t>(hr),
+                               static_cast<uint8_t>(mi), static_cast<uint8_t>(sc));
+            cfg.savedYear   = static_cast<uint16_t>(yr);
+            cfg.savedMonth  = static_cast<uint8_t>(mo);
+            cfg.savedDay    = static_cast<uint8_t>(dy);
+            cfg.savedHour   = static_cast<uint8_t>(hr);
+            cfg.savedMinute = static_cast<uint8_t>(mi);
+            saveNeeded = true;
+            handled = true;
+        }
+    }
+    if (saveNeeded) {
+        settings_.save();
+        ui_.forceRedraw();
+    }
+    if (doc["deepSleep"] | false) {
+        powerOffRequested_ = true;
+        server_.send(200, "application/json", "{\"ok\":true,\"deepSleep\":true}");
+        delay(120);
+        return;
+    }
+    if (doc["reboot"] | false) {
+        server_.send(200, "application/json", "{\"ok\":true,\"reboot\":true}");
         delay(200);
         ESP.restart();
+        return;
+    }
+    if (handled) {
+        server_.send(200, "application/json", "{\"ok\":true}");
         return;
     }
     server_.send(400, "application/json", "{\"ok\":false}");

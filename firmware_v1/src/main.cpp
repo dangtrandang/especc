@@ -364,7 +364,7 @@ void loop() {
     if (ev != InputEvent::NONE) {
         ui.handleInput(ev);
     }
-    if (ui.consumePowerOffRequest()) {
+    if (ui.consumePowerOffRequest() || webMgr.consumePowerOffRequest()) {
         executePowerOffDeepSleep(PowerOffReason::USER_MENU);
     }
 
