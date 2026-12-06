@@ -379,6 +379,37 @@ void loop() {
         haMgr.notifyTask();
     }
     prevWifiConnected = curWifiConnected;
+
+    // Auto Deep Sleep (OFF / 3h / 6h): only counts while BATTERY_MODE + SCREEN_OFF + no veto
+    static uint32_t autoDeepSleepSinceMs = 0;
+    static uint32_t lastSeenActivityMs   = 0;
+    uint32_t curActivityMs = ui.lastActivityMs();
+    if (curActivityMs != lastSeenActivityMs) {
+        lastSeenActivityMs = curActivityMs;
+        autoDeepSleepSinceMs = 0;
+    }
+    uint8_t adsHours = settings.get().autoDeepSleepHours;
+    bool adsVeto = !power.isBatteryMode() ||
+                   !display.isAsleep() ||
+                   power.allowRemoteServices() ||
+                   webMgr.isRunning() ||
+                   haMgr.isBusy() ||
+                   haptic.isActive() ||
+                   wifiMgr.isWakingFromNap();
+    if (adsHours == 0 || adsVeto) {
+        autoDeepSleepSinceMs = 0;
+    } else {
+        uint32_t nowMs = millis();
+        if (autoDeepSleepSinceMs == 0) {
+            autoDeepSleepSinceMs = nowMs;
+        } else {
+            uint32_t thresholdMs = static_cast<uint32_t>(adsHours) * 3600UL * 1000UL;
+            if ((nowMs - autoDeepSleepSinceMs) >= thresholdMs) {
+                executePowerOffDeepSleep(PowerOffReason::AUTO_IDLE);
+            }
+        }
+    }
+
     uint32_t waitMs = power.loopDelayMs();
     if (haptic.isActive() && waitMs > 10) {
         waitMs = 10;

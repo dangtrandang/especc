@@ -553,7 +553,7 @@ void UIManager::handleSettingsInput(InputEvent ev) {
                     }
                 }
                 haptic_.confirm();
-            } else if (settingsIndex_ == 12) {
+            } else if (settingsIndex_ == 13) {
                 powerOffConfirmYes_ = false; // Default to Cancel to prevent accidental deep sleep
                 screen_ = ScreenId::POWER_OFF_CONFIRM;
                 haptic_.click();
@@ -633,6 +633,16 @@ void UIManager::handleSettingsInput(InputEvent ev) {
                 cfg.bleEnabled = !cfg.bleEnabled;
                 ble_.setEnabled(cfg.bleEnabled);
                 break;
+            case 12: {
+                static constexpr uint8_t kAutoDeepHrs[] = {0, 3, 6};
+                int idx = 0;
+                for (int i = 0; i < 3; ++i) {
+                    if (cfg.autoDeepSleepHours == kAutoDeepHrs[i]) idx = i;
+                }
+                idx = (idx + dir + 3) % 3;
+                cfg.autoDeepSleepHours = kAutoDeepHrs[idx];
+                break;
+            }
         }
         haptic_.click();
     } else if (ev == InputEvent::PRESS || ev == InputEvent::LONG_PRESS) {
@@ -1494,6 +1504,7 @@ void UIManager::drawSettings(TFT_eSprite& s) {
         "Bật BLE",
         "Chỉnh ngày giờ",
         "Web UI (5 phút)",
+        "Tự tắt sâu",
         "Tắt nguồn (Sleep)"
     };
 
@@ -1543,6 +1554,10 @@ void UIManager::drawSettings(TFT_eSprite& s) {
                 }
                 break;
             case 12:
+                if (cfg.autoDeepSleepHours == 0) snprintf(val, sizeof(val), "Tắt");
+                else snprintf(val, sizeof(val), "%u giờ", static_cast<unsigned>(cfg.autoDeepSleepHours));
+                break;
+            case 13:
                 snprintf(val, sizeof(val), "Mở →");
                 break;
         }
