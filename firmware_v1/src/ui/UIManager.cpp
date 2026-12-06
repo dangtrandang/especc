@@ -791,8 +791,7 @@ void UIManager::render() {
         case ScreenId::HA_LIST:         drawHaList(s);         break;
         case ScreenId::MUSIC_CONTROL:   drawMusicControl(s);   break;
         case ScreenId::PET_GAME:
-            useFont(s, FontSlot::NONE);
-            s.setTextDatum(TL_DATUM);
+            useFont(s, FontSlot::VN14);
             pet_.render(s, millis());
             break;
         case ScreenId::MENU:            drawMenu(s);           break;

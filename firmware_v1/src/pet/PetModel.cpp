@@ -155,13 +155,13 @@ void PetModel::simulateOffline(uint32_t elapsedSec) {
 
 ActionResult PetModel::feed(uint32_t nowMs) {
     if (sleeping_) {
-        return { false, "Sleeping..." };
+        return { false, "Đang ngủ..." };
     }
     if (hunger() >= 95) {
-        return { false, "Already full!" };
+        return { false, "No rồi nè!" };
     }
     if (lastFeedMs_ != 0 && (nowMs - lastFeedMs_) < cfg_.feedCooldownMs) {
-        return { false, "Still chewing!" };
+        return { false, "Đang nhai..." };
     }
 
     lastFeedMs_  = nowMs;
@@ -170,15 +170,15 @@ ActionResult PetModel::feed(uint32_t nowMs) {
     cleanliness_ = clampF(cleanliness_ - 3.0f);
     affection_   = clampF(affection_ + 2.0f);
     startTemporaryActivity(PetActivity::EATING, cfg_.eatDurationMs, nowMs);
-    return { true, "Yummy! +Food" };
+    return { true, "Ngon quá! +No" };
 }
 
 ActionResult PetModel::pet(uint32_t nowMs) {
     if (sleeping_) {
-        return { false, "Shh, sleeping" };
+        return { false, "Suỵt, đang ngủ" };
     }
     if (lastPetMs_ != 0 && (nowMs - lastPetMs_) < cfg_.petCooldownMs) {
-        return { false, "Easy there~" };
+        return { false, "Từ từ thôi~" };
     }
 
     lastPetMs_ = nowMs;
@@ -186,21 +186,21 @@ ActionResult PetModel::pet(uint32_t nowMs) {
     happiness_ = clampF(happiness_ + 12.0f);
     affection_ = clampF(affection_ + affGain);
     startTemporaryActivity(PetActivity::PETTING, cfg_.petDurationMs, nowMs);
-    return { true, "Purr~ +Happy" };
+    return { true, "Gừ gừ~ +Vui" };
 }
 
 ActionResult PetModel::play(uint32_t nowMs) {
     if (sleeping_) {
-        return { false, "Wake up first" };
+        return { false, "Gọi dậy trước" };
     }
     if (energy() < 20) {
-        return { false, "Too tired!" };
+        return { false, "Mệt quá rồi!" };
     }
     if (hunger() < 15) {
-        return { false, "Too hungry!" };
+        return { false, "Đói quá rồi!" };
     }
     if (lastPlayMs_ != 0 && (nowMs - lastPlayMs_) < cfg_.playCooldownMs) {
-        return { false, "Catching breath" };
+        return { false, "Nghỉ xíu đã~" };
     }
 
     lastPlayMs_  = nowMs;
@@ -210,34 +210,34 @@ ActionResult PetModel::play(uint32_t nowMs) {
     hunger_      = clampF(hunger_ - 8.0f);
     cleanliness_ = clampF(cleanliness_ - 6.0f);
     startTemporaryActivity(PetActivity::PLAYING, cfg_.playDurationMs, nowMs);
-    return { true, "So fun! +Play" };
+    return { true, "Vui quá! +Chơi" };
 }
 
 ActionResult PetModel::sleep(uint32_t nowMs) {
     (void)nowMs;
     if (sleeping_) {
-        return { false, "Already sleep" };
+        return { false, "Đang ngủ rồi" };
     }
     if (energy() >= 90) {
-        return { false, "Not sleepy!" };
+        return { false, "Chưa buồn ngủ!" };
     }
     sleeping_ = true;
     activity_ = PetActivity::SLEEPING;
-    return { true, "Good night~" };
+    return { true, "Ngủ ngon nha~" };
 }
 
 ActionResult PetModel::wakeUp(uint32_t nowMs) {
     (void)nowMs;
     if (!sleeping_) {
-        return { false, "Already awake" };
+        return { false, "Đang thức rồi" };
     }
     sleeping_ = false;
     activity_ = PetActivity::NONE;
     if (energy() < 25) {
         happiness_ = clampF(happiness_ - 5.0f);
-        return { true, "Grumpy wake.." };
+        return { true, "Còn buồn ngủ.." };
     }
-    return { true, "Good morning!" };
+    return { true, "Chào buổi sáng!" };
 }
 
 ActionResult PetModel::onShake(uint32_t nowMs) {
@@ -250,14 +250,14 @@ ActionResult PetModel::onShake(uint32_t nowMs) {
         sleeping_ = false;
         happiness_ = clampF(happiness_ - 3.0f);
         startTemporaryActivity(PetActivity::STARTLED, cfg_.startleDurationMs, nowMs);
-        return { true, "Woke by shake!" };
+        return { true, "Giật mình dậy!" };
     }
 
     startTemporaryActivity(PetActivity::STARTLED, cfg_.startleDurationMs, nowMs);
     if (lastShakeRewardMs_ == 0 || (nowMs - lastShakeRewardMs_) >= cfg_.shakeRewardWindowMs) {
         lastShakeRewardMs_ = nowMs;
         happiness_ = clampF(happiness_ + 2.0f);
-        return { true, "Whoa! Surprised" };
+        return { true, "Ối! Giật mình" };
     }
-    return { false, "Dizzy! Easy~" };
+    return { false, "Chóng mặt quá~" };
 }

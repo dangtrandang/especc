@@ -16,11 +16,11 @@ PetRestoreInfo PetApp::begin(const DeepSleepBootInfo& boot) {
     ui_.setNvsSaveCount(storage_.nvsSaveCount());
 
     if (ri.restoredFromRtc && ri.offlineSecUsed >= 60) {
-        char buf[24];
+        char buf[32];
         if (ri.offlineSecUsed >= 3600) {
-            snprintf(buf, sizeof(buf), "Away %luh!", static_cast<unsigned long>(ri.offlineSecUsed / 3600));
+            snprintf(buf, sizeof(buf), "Vắng %lu giờ!", static_cast<unsigned long>(ri.offlineSecUsed / 3600));
         } else {
-            snprintf(buf, sizeof(buf), "Away %lum!", static_cast<unsigned long>(ri.offlineSecUsed / 60));
+            snprintf(buf, sizeof(buf), "Vắng %lu phút!", static_cast<unsigned long>(ri.offlineSecUsed / 60));
         }
         ui_.showToast(buf, true, now, 2500);
     }

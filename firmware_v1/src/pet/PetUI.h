@@ -32,7 +32,7 @@ public:
     void setBatteryInfo(float volts, int8_t pct) { batteryVolts_ = volts; batteryPct_ = pct; }
     void setNvsSaveCount(uint32_t count) { nvsSaveCount_ = count; }
 
-    // Caller must ensure Smooth Font is unloaded (FontSlot::NONE) before calling
+    // Caller must load Vietnamese Smooth Font (FontSlot::VN14) before calling
     // and pushCanvas() after calling.
     void render(TFT_eSprite& canvas, const PetModel& model, AnimPlayer& anim, const PetBrain& brain, uint32_t nowMs);
 
@@ -53,7 +53,7 @@ private:
     int8_t        batteryPct_       = -1;
     uint32_t      nvsSaveCount_     = 0;
 
-    char          toastText_[28]    = {};
+    char          toastText_[48]    = {};
     bool          toastOk_          = true;
     uint32_t      toastUntilMs_     = 0;
 };

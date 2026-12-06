@@ -89,46 +89,43 @@ void PetUI::blitCachedSprite(TFT_eSprite& c, const uint8_t* idxPixels, int dstX,
 
 void PetUI::drawSleepZzz(TFT_eSprite& c, int catCenterX, int catTopY, uint32_t nowMs) {
     const uint32_t phase = (nowMs / 450) % 4;
-    c.setTextFont(1);
-    c.setTextSize(1);
-    const int baseX = catCenterX + 24;
-    const int baseY = catTopY + 12;
+    const uint16_t wallCol = c.color565(26, 30, 44);
+    c.setTextDatum(MC_DATUM);
+    const int baseX = catCenterX + 28;
+    const int baseY = catTopY + 14;
     if (phase >= 1) {
-        c.setTextColor(c.color565(180, 210, 255));
+        c.setTextColor(c.color565(180, 210, 255), wallCol, false);
         c.drawString("z", baseX, baseY - static_cast<int>(phase * 2));
     }
     if (phase >= 2) {
-        c.setTextColor(c.color565(120, 150, 210));
-        c.drawString("Z", baseX + 8, baseY - 10 - static_cast<int>((phase - 1) * 2));
+        c.setTextColor(c.color565(120, 150, 210), wallCol, false);
+        c.drawString("Z", baseX + 10, baseY - 12 - static_cast<int>((phase - 1) * 2));
     }
 }
 
 void PetUI::drawTopHud(TFT_eSprite& c, const PetModel& model) {
     const uint16_t barBg = c.color565(18, 20, 32);
-    c.fillRect(0, 0, c.width(), 17, barBg);
-    c.setTextFont(1);
-    c.setTextSize(1);
+    c.fillRect(0, 0, c.width(), 18, barBg);
+    c.setTextDatum(ML_DATUM);
 
-    c.setTextColor(c.color565(255, 184, 92), barBg);
-    c.drawString("F", 5, 5);
-    drawMiniBar(c, 15, 5, 60, 7, model.hunger(), c.color565(255, 168, 72));
+    c.setTextColor(c.color565(255, 184, 92), barBg, false);
+    c.drawString("No", 4, 9);
+    drawMiniBar(c, 24, 5, 50, 8, model.hunger(), c.color565(255, 168, 72));
 
-    c.setTextColor(c.color565(255, 138, 178), barBg);
-    c.drawString("H", 84, 5);
-    drawMiniBar(c, 94, 5, 60, 7, model.happiness(), c.color565(255, 118, 168));
+    c.setTextColor(c.color565(255, 138, 178), barBg, false);
+    c.drawString("Vui", 80, 9);
+    drawMiniBar(c, 104, 5, 50, 8, model.happiness(), c.color565(255, 118, 168));
 
-    c.setTextColor(c.color565(124, 224, 152), barBg);
-    c.drawString("E", 163, 5);
-    drawMiniBar(c, 173, 5, 60, 7, model.energy(), c.color565(98, 214, 132));
+    c.setTextColor(c.color565(124, 224, 152), barBg, false);
+    c.drawString("NL", 160, 9);
+    drawMiniBar(c, 182, 5, 52, 8, model.energy(), c.color565(98, 214, 132));
 }
 
 void PetUI::drawToast(TFT_eSprite& c, uint32_t nowMs) {
     if (!isToastActive(nowMs)) return;
 
-    c.setTextFont(1);
-    c.setTextSize(1);
     const int tw   = c.textWidth(toastText_);
-    const int boxW = tw + 12;
+    const int boxW = tw + 14;
     const int boxX = (c.width() - boxW) / 2;
     const int boxY = 20;
 
@@ -136,46 +133,45 @@ void PetUI::drawToast(TFT_eSprite& c, uint32_t nowMs) {
     const uint16_t bdrCol = toastOk_ ? c.color565(110, 220, 155) : c.color565(245, 115, 95);
     const uint16_t txtCol = toastOk_ ? c.color565(235, 255, 240) : c.color565(255, 225, 220);
 
-    c.fillRoundRect(boxX, boxY, boxW, 13, 3, bgCol);
-    c.drawRoundRect(boxX, boxY, boxW, 13, 3, bdrCol);
-    c.setTextColor(txtCol, bgCol);
-    c.drawString(toastText_, boxX + 6, boxY + 3);
+    c.fillRoundRect(boxX, boxY, boxW, 17, 4, bgCol);
+    c.drawRoundRect(boxX, boxY, boxW, 17, 4, bdrCol);
+    c.setTextDatum(MC_DATUM);
+    c.setTextColor(txtCol, bgCol, false);
+    c.drawString(toastText_, c.width() / 2, boxY + 9);
 }
 
 void PetUI::drawActionMenu(TFT_eSprite& c, const PetModel& model) {
-    // 5 equal slots (48px each = 240px total): FEED | PET | PLAY | SLP/WKE | INFO
-    const int y = 116;
-    const int h = 19;
+    // 5 equal slots (48px each = 240px total): Ăn | Vuốt | Chơi | Ngủ/Dậy | Xem
+    const int y = 115;
+    const int h = 20;
     const uint16_t barBg  = c.color565(18, 20, 32);
     const uint16_t selBg  = c.color565(235, 148, 56);
     const uint16_t selTxt = c.color565(20, 16, 14);
-    const uint16_t dimTxt = c.color565(175, 182, 204);
+    const uint16_t dimTxt = c.color565(185, 192, 212);
 
     c.fillRect(0, y, c.width(), h, barBg);
     c.drawFastHLine(0, y, c.width(), c.color565(56, 62, 86));
 
     const char* labels[5] = {
-        "FEED",
-        "PET",
-        "PLAY",
-        model.isSleeping() ? "WKE" : "SLP",
-        "INFO"
+        "Ăn",
+        "Vuốt",
+        "Chơi",
+        model.isSleeping() ? "Dậy" : "Ngủ",
+        "Xem"
     };
 
-    c.setTextFont(1);
-    c.setTextSize(1);
+    c.setTextDatum(MC_DATUM);
     constexpr int slotW = 48;
     for (int i = 0; i < 5; ++i) {
         const int sx = i * slotW;
         const bool isSel = (static_cast<int>(selected_) == i);
         if (isSel) {
-            c.fillRoundRect(sx + 2, y + 3, slotW - 4, 14, 3, selBg);
-            c.setTextColor(selTxt, selBg);
+            c.fillRoundRect(sx + 2, y + 2, slotW - 4, 16, 3, selBg);
+            c.setTextColor(selTxt, selBg, false);
         } else {
-            c.setTextColor(dimTxt, barBg);
+            c.setTextColor(dimTxt, barBg, false);
         }
-        const int tw = c.textWidth(labels[i]);
-        c.drawString(labels[i], sx + (slotW - tw) / 2, y + 6);
+        c.drawString(labels[i], sx + slotW / 2, y + 11);
     }
 }
 
@@ -185,56 +181,58 @@ void PetUI::drawStatsOverlay(TFT_eSprite& c, const PetModel& model) {
     const uint16_t bdr  = c.color565(78, 88, 120);
 
     c.fillSprite(bg);
-    c.fillRoundRect(8, 6, 224, 123, 6, card);
-    c.drawRoundRect(8, 6, 224, 123, 6, bdr);
+    c.fillRoundRect(6, 4, 228, 127, 6, card);
+    c.drawRoundRect(6, 4, 228, 127, 6, bdr);
 
-    c.setTextFont(1);
-    c.setTextSize(1);
-    c.setTextColor(c.color565(255, 204, 102), card);
-    c.drawString("ORANGE CAT", 18, 13);
+    c.setTextDatum(ML_DATUM);
+    c.setTextColor(c.color565(255, 204, 102), card, false);
+    c.drawString("Mèo Cam", 14, 14);
 
-    char rightInfo[28] = {};
+    char rightInfo[32] = {};
     if (batteryPct_ >= 0) {
         if (!isnan(ambientTempC_)) {
-            snprintf(rightInfo, sizeof(rightInfo), "%d%% %.0fC #%lu",
+            snprintf(rightInfo, sizeof(rightInfo), "%d%% %.0f°C #%lu",
                      static_cast<int>(batteryPct_), ambientTempC_, static_cast<unsigned long>(nvsSaveCount_));
         } else {
             snprintf(rightInfo, sizeof(rightInfo), "%d%% #%lu",
                      static_cast<int>(batteryPct_), static_cast<unsigned long>(nvsSaveCount_));
         }
     } else if (!isnan(ambientTempC_)) {
-        snprintf(rightInfo, sizeof(rightInfo), "USB %.0fC #%lu",
+        snprintf(rightInfo, sizeof(rightInfo), "USB %.0f°C #%lu",
                  ambientTempC_, static_cast<unsigned long>(nvsSaveCount_));
     } else {
         snprintf(rightInfo, sizeof(rightInfo), "NVS #%lu", static_cast<unsigned long>(nvsSaveCount_));
     }
-    c.setTextColor(c.color565(160, 210, 255), card);
-    const int tw = c.textWidth(rightInfo);
-    c.drawString(rightInfo, 222 - tw, 13);
+    c.setTextDatum(MR_DATUM);
+    c.setTextColor(c.color565(160, 210, 255), card, false);
+    c.drawString(rightInfo, 226, 14);
 
     struct Row { const char* name; uint8_t val; uint16_t col; };
     const Row rows[5] = {
-        { "Hunger",      model.hunger(),      c.color565(255, 168, 72)  },
-        { "Happiness",   model.happiness(),   c.color565(255, 118, 168) },
-        { "Energy",      model.energy(),      c.color565(98, 214, 132)  },
-        { "Cleanliness", model.cleanliness(), c.color565(96, 196, 245)  },
-        { "Affection",   model.affection(),   c.color565(255, 132, 132) },
+        { "Độ no",      model.hunger(),      c.color565(255, 168, 72)  },
+        { "Vui vẻ",     model.happiness(),   c.color565(255, 118, 168) },
+        { "Năng lượng", model.energy(),      c.color565(98, 214, 132)  },
+        { "Sạch sẽ",    model.cleanliness(), c.color565(96, 196, 245)  },
+        { "Thân thiết", model.affection(),   c.color565(255, 132, 132) },
     };
 
     for (int i = 0; i < 5; ++i) {
-        const int ry = 30 + i * 17;
-        c.setTextColor(TFT_WHITE, card);
-        c.drawString(rows[i].name, 18, ry + 1);
-        drawMiniBar(c, 92, ry + 1, 102, 9, rows[i].val, rows[i].col);
+        const int ry = 31 + i * 17;
+        c.setTextDatum(ML_DATUM);
+        c.setTextColor(TFT_WHITE, card, false);
+        c.drawString(rows[i].name, 14, ry);
+        drawMiniBar(c, 96, ry - 4, 96, 9, rows[i].val, rows[i].col);
 
         char vbuf[8];
-        snprintf(vbuf, sizeof(vbuf), "%3u", rows[i].val);
-        c.setTextColor(c.color565(210, 215, 230), card);
-        c.drawString(vbuf, 200, ry + 1);
+        snprintf(vbuf, sizeof(vbuf), "%u%%", rows[i].val);
+        c.setTextDatum(MR_DATUM);
+        c.setTextColor(c.color565(210, 215, 230), card, false);
+        c.drawString(vbuf, 226, ry);
     }
 
-    c.setTextColor(c.color565(145, 155, 180), card);
-    c.drawString("Click or Hold to return", 50, 117);
+    c.setTextDatum(MC_DATUM);
+    c.setTextColor(c.color565(150, 160, 185), card, false);
+    c.drawString("Nhấn hoặc giữ để quay lại", 120, 121);
 }
 
 void PetUI::render(TFT_eSprite& canvas, const PetModel& model, AnimPlayer& anim, const PetBrain& brain, uint32_t nowMs) {
