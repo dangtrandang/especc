@@ -1196,7 +1196,11 @@ void WebManager::handleStatus() {
     const SensorData& sd = sensors_.data();
 
     char pwrShort[24];
-    power_.formatShort(pwrShort, sizeof(pwrShort));
+    if (!ps.hasBatteryMonitor || ps.batteryPercent < 0) {
+        snprintf(pwrShort, sizeof(pwrShort), "%s / --%%", ps.sourceLabel);
+    } else {
+        snprintf(pwrShort, sizeof(pwrShort), "%s %d%%", ps.sourceLabel, ps.batteryPercent);
+    }
 
     char clkBuf[28];
     snprintf(clkBuf, sizeof(clkBuf), "%02u:%02u:%02u %02u/%02u/%04u",

@@ -38,9 +38,26 @@ void PowerManager::update() {
         Serial.println("[POWER] Manual Web/OTA 5-min window expired -> OFF.");
     }
 
-    if ((now - lastCpuSampleMs_) >= 2000) {
-        lastCpuSampleMs_ = now;
-        updateCpuLoad();
+    bool pauseCpuLoad = (powerMode_ == PowerMode::BATTERY_MODE) &&
+                        (sysState_ == SystemPowerState::SCREEN_OFF) &&
+                        !remoteTempActive_;
+    if (pauseCpuLoad) {
+        if (!cpuLoadPaused_) {
+            cpuLoadPaused_ = true;
+            hasPrevCpuSample_ = false;
+            cpuLoad0_ = -1;
+            cpuLoad1_ = -1;
+        }
+    } else {
+        if (cpuLoadPaused_) {
+            // Immediately capture a fresh baseline upon wake, USB_MODE, or Web UI enable
+            cpuLoadPaused_ = false;
+            lastCpuSampleMs_ = now;
+            updateCpuLoad();
+        } else if ((now - lastCpuSampleMs_) >= 2000) {
+            lastCpuSampleMs_ = now;
+            updateCpuLoad();
+        }
     }
 
     if ((now - lastSofCheckMs_) < 500) return;
@@ -101,7 +118,7 @@ uint32_t PowerManager::loopDelayMs() const {
     switch (sysState_) {
         case SystemPowerState::ACTIVE:     return 2;
         case SystemPowerState::DIM:        return 10;
-        case SystemPowerState::SCREEN_OFF: return 25;
+        case SystemPowerState::SCREEN_OFF: return remoteTempActive_ ? 10 : 250;
         default:                           return 2;
     }
 }

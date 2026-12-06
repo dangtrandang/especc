@@ -308,5 +308,9 @@ void loop() {
     ui.update();
     power.syncSystemState(display.isAsleep(), display.isDimmed());
     wifiMgr.setPowerSave(power.isBatteryMode(), display.isAsleep());
-    delay(power.loopDelayMs());
+    uint32_t waitMs = power.loopDelayMs();
+    if (haptic.isActive() && waitMs > 10) {
+        waitMs = 10;
+    }
+    input.waitForEvent(waitMs);
 }

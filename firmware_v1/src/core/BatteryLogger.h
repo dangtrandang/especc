@@ -92,6 +92,7 @@ private:
     ClockManager& clock_;
 
     bool     inBatteryMode_        = false;
+    bool     wasScreenOffBat_      = false;
     bool     sessionActive_        = false;
     uint32_t sessionStartMs_       = 0;
     uint32_t lastTickMs_           = 0;
