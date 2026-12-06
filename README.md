@@ -167,8 +167,8 @@ Tất cả thông tin nhạy cảm (mật khẩu Wi-Fi, URL & Long-Lived Access 
 * **Display Dim & BLE tiết kiệm pin (Giai đoạn 2):**
   * Thêm bước giảm sáng (`DisplayDriver::dim(20%)`) và tạm dừng GIF ở nửa thời gian timeout (`timeout ≥ 10s`) trước khi tắt hẳn `ST7789 SLPIN`.
   * `BLEManager` tách mục đích sử dụng (`USE_HID_MEDIA`, `USE_APP_COMM`, `USE_MANUAL`), hạ TX power từ `+6 dBm` xuống **`0 dBm`**, giãn advertising interval (`200–400 ms`), giới hạn cửa sổ quảng bá **60 giây** rồi tự chuyển sang `STANDBY`, và tối ưu connection params (`30–60 ms`, `slave latency = 4`).
-* **USB Mode vs Battery Mode (Giai đoạn 3):**
-  * `PowerManager` tự phân biệt `USB_MODE` và `BATTERY_MODE` (debounce `1.5s` theo USB SOF): cắm USB chạy `240 MHz` + Web/OTA luôn bật; chạy pin hạ CPU xuống **`160 MHz`**, giãn nhịp `loop()` (`10 ms` khi `DIM`, `25 ms` khi `SCREEN_OFF`), vẫn giữ ngắt cứng Encoder đánh thức tức thì.
+* **USB Mode vs Battery Mode (Giai đoạn 3 & A2):**
+  * `PowerManager` tự phân biệt `USB_MODE` và `BATTERY_MODE` (debounce `1.5s` theo USB SOF): cắm USB chạy `240 MHz` + Web/OTA luôn bật; chạy pin hạ CPU xuống **`160 MHz`** (`ACTIVE`/`DIM`) và **`80 MHz`** khi `SCREEN_OFF` (giữ `APB = 80 MHz`, đã kiểm thử ổn định Wi-Fi/BLE/HA/Encoder), giãn nhịp `loop()` (`10 ms` khi `DIM`, `25 ms` khi `SCREEN_OFF`), vẫn giữ ngắt cứng Encoder đánh thức tức thì.
   * `WiFiManager` bật `WIFI_PS_MAX_MODEM` khi màn hình tắt trên pin (giữ kết nối AP cho HA phản hồi tức thì) và thêm retry backoff (`15s → 60s → 300s`) khi mất sóng.
   * Tự động dừng `WebServer` và `ArduinoOTA` khi rút cáp USB; bổ sung mục **`Web UI (5 phút)`** ngay trong màn hình `Cài đặt` (và CLI `web temp`, `power status`) để bật tạm Web Dashboard/OTA 5 phút khi đang chạy pin mà không cần cắm USB.
 

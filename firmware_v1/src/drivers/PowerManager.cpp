@@ -85,8 +85,14 @@ void PowerManager::syncSystemState(bool screenAsleep, bool screenDimmed) {
         sysState_ = SystemPowerState::ACTIVE;
     }
 
-    // Phase 3 safe CPU policy: 240 MHz on USB, 160 MHz on Battery
-    uint32_t targetMhz = (powerMode_ == PowerMode::USB_MODE) ? 240 : 160;
+    // Phase A2 CPU policy:
+    // - USB_MODE: 240 MHz
+    // - BATTERY_MODE + SCREEN_OFF: 80 MHz (APB stays 80 MHz -> Wi-Fi/BLE/LEDC/SysTimer safe)
+    // - BATTERY_MODE + ACTIVE/DIM: 160 MHz (restored immediately on wake)
+    uint32_t targetMhz = 240;
+    if (powerMode_ == PowerMode::BATTERY_MODE) {
+        targetMhz = (sysState_ == SystemPowerState::SCREEN_OFF) ? 80 : 160;
+    }
     applyCpuFrequency(targetMhz);
 }
 
