@@ -66,6 +66,8 @@ public:
     void update();
     void prepareForDeepSleep();
     void clearHistory();
+    void setCapacityMah(uint16_t mah);
+    uint16_t capacityMah() const { return capacityMah_; }
 
     ActiveBatterySession activeSession() const;
 
@@ -87,10 +89,11 @@ private:
     void recordSample(const PowerStatus& ps, const DateTime& dt, bool onBattery);
     void accumulateDaily(uint16_t year, uint8_t month, uint8_t day,
                          uint32_t addSec, uint16_t addDropPct, bool newSession);
-    static uint16_t computeAvgMa(int8_t startPct, int8_t endPct, uint32_t durationSec);
+    uint16_t computeAvgMa(int8_t startPct, int8_t endPct, uint32_t durationSec) const;
 
     PowerManager& power_;
     ClockManager& clock_;
+    uint16_t capacityMah_ = 450;
 
     bool     inBatteryMode_        = false;
     bool     wasScreenOffBat_      = false;

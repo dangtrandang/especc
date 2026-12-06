@@ -293,6 +293,7 @@ void setup() {
     bool okClock   = clockMgr.begin(cfg.savedYear, cfg.savedMonth, cfg.savedDay,
                                     cfg.savedHour, cfg.savedMinute, 0);
     wallMgr.begin();
+    batLog.setCapacityMah(cfg.batteryCapacityMah);
     batLog.begin();
 
     wifiMgr.begin();

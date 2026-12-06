@@ -99,11 +99,17 @@ void BatteryLogger::clearHistory() {
     Serial.println("[BATLOG] Cleared battery history.");
 }
 
-uint16_t BatteryLogger::computeAvgMa(int8_t startPct, int8_t endPct, uint32_t durationSec) {
+void BatteryLogger::setCapacityMah(uint16_t mah) {
+    if (mah < 100) mah = 100;
+    if (mah > 5000) mah = 5000;
+    capacityMah_ = mah;
+}
+
+uint16_t BatteryLogger::computeAvgMa(int8_t startPct, int8_t endPct, uint32_t durationSec) const {
     if (startPct < 0 || endPct < 0 || durationSec < 120) return 0;
     int deltaPct = static_cast<int>(startPct) - static_cast<int>(endPct);
     if (deltaPct <= 0) return 0;
-    float usedMah = (static_cast<float>(deltaPct) / 100.0f) * BATTERY_CAPACITY_MAH;
+    float usedMah = (static_cast<float>(deltaPct) / 100.0f) * static_cast<float>(capacityMah_);
     float hours = static_cast<float>(durationSec) / 3600.0f;
     float ma = usedMah / hours;
     if (ma < 1.0f) ma = 1.0f;
@@ -317,7 +323,7 @@ ActiveBatterySession BatteryLogger::activeSession() const {
         uint16_t ma = computeAvgMa(out.startPct, out.curPct, out.durationSec);
         out.avgMaEst = static_cast<float>(ma);
         if (ma >= 1 && out.curPct > 0) {
-            float remMah = (static_cast<float>(out.curPct) / 100.0f) * BATTERY_CAPACITY_MAH;
+            float remMah = (static_cast<float>(out.curPct) / 100.0f) * static_cast<float>(capacityMah_);
             out.remainSecEst = static_cast<uint32_t>((remMah / static_cast<float>(ma)) * 3600.0f);
         }
     }

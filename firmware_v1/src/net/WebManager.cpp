@@ -140,6 +140,7 @@ void WebManager::handleStatus() {
     doc["power"]["wifiSleep"]          = wifi_.powerSaveLabel();
     doc["power"]["wifiNapSec"]         = cfg.wifiNapTimeoutSec;
     doc["power"]["autoDeepSleepHours"] = cfg.autoDeepSleepHours;
+    doc["power"]["batteryCapacityMah"] = cfg.batteryCapacityMah;
     doc["power"]["hasCurrentSensor"] = false;
     doc["power"]["webTempSec"]       = power_.remoteTempRemainingSec();
 
@@ -223,6 +224,7 @@ void WebManager::handleBattery() {
     doc["now"]["chargeState"] = ps.chargeState;
     doc["now"]["mode"]        = power_.modeLabel();
     doc["now"]["cpuMhz"]      = power_.currentCpuMhz();
+    doc["now"]["capacityMah"] = batLog_.capacityMah();
 
     char tBuf[16];
     snprintf(tBuf, sizeof(tBuf), "%02u:%02u", act.startHour, act.startMin);
@@ -592,6 +594,15 @@ void WebManager::handleSystem() {
         int s = doc["wifiNapSec"].as<int>();
         if (s == 0 || s == 60 || s == 120 || s == 300) {
             cfg.wifiNapTimeoutSec = static_cast<uint16_t>(s);
+            saveNeeded = true;
+            handled = true;
+        }
+    }
+    if (doc["batteryCapacityMah"].is<int>()) {
+        int mah = doc["batteryCapacityMah"].as<int>();
+        if (mah >= 100 && mah <= 5000) {
+            cfg.batteryCapacityMah = static_cast<uint16_t>(mah);
+            batLog_.setCapacityMah(cfg.batteryCapacityMah);
             saveNeeded = true;
             handled = true;
         }

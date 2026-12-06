@@ -29,6 +29,7 @@ bool SettingsManager::begin() {
     settings_.bleEnabled        = prefs.getBool("ble_en", false);
     settings_.wifiNapTimeoutSec  = prefs.getUShort("w_nap", 120);
     settings_.autoDeepSleepHours = prefs.getUChar("ads_hr", 0);
+    settings_.batteryCapacityMah = prefs.getUShort("bat_mah", 450);
 
     String ssid = prefs.getString("w_ssid", "");
     String pass = prefs.getString("w_pass", "");
@@ -59,6 +60,9 @@ bool SettingsManager::begin() {
     if (settings_.autoDeepSleepHours != 0 && settings_.autoDeepSleepHours != 3 && settings_.autoDeepSleepHours != 6) {
         settings_.autoDeepSleepHours = 0;
     }
+    if (settings_.batteryCapacityMah < 100 || settings_.batteryCapacityMah > 5000) {
+        settings_.batteryCapacityMah = 450;
+    }
     if (settings_.savedYear < 2024 || settings_.savedYear > 2099) settings_.savedYear = 2026;
     if (settings_.savedMonth < 1 || settings_.savedMonth > 12) settings_.savedMonth = 12;
     if (settings_.savedDay < 1 || settings_.savedDay > 31) settings_.savedDay = 5;
@@ -86,6 +90,7 @@ bool SettingsManager::save() {
     prefs.putBool("ble_en",    settings_.bleEnabled);
     prefs.putUShort("w_nap",   settings_.wifiNapTimeoutSec);
     prefs.putUChar("ads_hr",   settings_.autoDeepSleepHours);
+    prefs.putUShort("bat_mah", settings_.batteryCapacityMah);
     prefs.putString("w_ssid",  settings_.wifiSsid);
     prefs.putString("w_pass",  settings_.wifiPass);
     prefs.putString("ha_url",  settings_.haUrl);
