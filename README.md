@@ -86,6 +86,7 @@ Tất cả thông tin nhạy cảm (mật khẩu Wi-Fi, URL & Long-Lived Access 
 | `ha test` | Kiểm tra REST `/api/`, tải danh sách entity và kết nối WebSocket |
 | `ha reload` | Tải lại danh sách entity (`light`, `switch`, `fan`, `cover`, `input_boolean`, `script`) |
 | `ha toggle <idx>` | Bật/tắt nhanh entity theo chỉ số |
+| `power off` | Đưa thiết bị vào chế độ Deep Sleep Power Off (đánh thức bằng nút nhấn `ENC_SW` GPIO 16) |
 
 ---
 
@@ -195,3 +196,16 @@ Tất cả thông tin nhạy cảm (mật khẩu Wi-Fi, URL & Long-Lived Access 
   * Sau khoảng chờ cấu hình được (`wifiNapTimeoutSec`, mặc định **120 giây**, lưu NVS key `"w_nap"`, chỉnh qua CLI `wifi nap <sec>`, `0 = TẮT`) ở trạng thái `BATTERY_MODE + SCREEN_OFF` và không bận mạng (`!allowRemoteServices()` và `!haMgr.isBusy()`), chuyển sang `WiFiState::NAPPING` (`WiFi.disconnect(true, false)` + `WiFi.mode(WIFI_OFF)`, giữ nguyên cấu hình Wi-Fi và BLE).
   * Xoay/nhấn encoder, cắm USB hoặc bật `Web UI (5 phút)` lập tức gọi `wakeFromNap()` kết nối lại Wi-Fi; `HAManager` giữ lệnh toggle đang chờ trong cửa sổ kết nối lại (`8s`) và tự thực thi ngay khi `WL_CONNECTED`.
   * `ArduinoOTA` tự dừng sạch (`ArduinoOTA.end()`) khi mất Wi-Fi / vào Nap và khởi tạo lại UDP/mDNS khi Wi-Fi + `allowRemoteServices()` sẵn sàng trở lại.
+
+### 6.13. Deep Sleep Power Off (Tắt nguồn sâu độc lập với Screen Off)
+* **Kiến trúc 2 tầng ngủ tách biệt (`DeepSleepManager`):**
+  * **Screen Off (+ Wi-Fi Nap):** Ngủ nhanh khi tạm không dùng — giữ BLE, xoay/nhấn encoder đánh thức tức thì, Wi-Fi tự Nap sau 120s.
+  * **Deep Sleep Power Off:** Tắt nguồn sâu khi cất máy nhiều giờ/nhiều ngày — chỉ kích hoạt có chủ đích qua **`Cài đặt → Tắt nguồn (Sleep)`** (có hộp thoại xác nhận 2 bước mặc định trỏ **`Hủy`**) hoặc lệnh Serial CLI **`power off`**.
+* **Trình tự shutdown an toàn (`executePowerOffDeepSleep`):**
+  * Dừng `ArduinoOTA`, `WebManager`, chờ `HAManager` hoàn tất tác vụ REST đang chạy (tối đa 1.5s), flush phiên pin đang chạy trong `BatteryLogger` xuống NVS.
+  * Tắt `WiFi.disconnect(true, false)` + `WiFi.mode(WIFI_OFF)` (giữ nguyên cấu hình NVS) và `NimBLEDevice::deinit(false)` (kiểm tra `!NimBLEDevice::getInitialized()`).
+  * Ngủ `BMP280`/`QMI8658C` + `Wire.end()`, tắt `Haptic` (`GPIO 15 = LOW`), tắt `WS2812` (`GPIO 33 = LOW`), tắt `ST7789` (`DISPOFF` + `SLPIN`), đưa toàn bộ chân SPI/I2C về LOW/Hi-Z chống dòng rò ngược rồi **cắt rail nguồn phần cứng `PIN_TFT_I2C_POWER (GPIO 21 = LOW)`**.
+  * Chờ nhả hẳn nút `ENC_SW (GPIO 16)`, ghi **RTC Journal** (`RTC_NOINIT_ATTR`, `magic/version/FNV-1a checksum`, bảo vệ torn-write) + đánh dấu quyền sở hữu pad hold, khóa `GPIO 21` & `GPIO 15` ở mức `LOW` (`gpio_hold_en` + `gpio_deep_sleep_hold_en`), bật `RTC_PERIPH` và nguồn đánh thức **`EXT1 ANY_LOW` trên `GPIO 16`** rồi gọi `esp_deep_sleep_start()`.
+* **Phục hồi khi thức dậy (`earlyBootRecovery` ngay đầu `setup()`):**
+  * Nhả sạch `gpio_hold_dis()` / `gpio_deep_sleep_hold_dis()` / `rtc_gpio_deinit()` trước khi khởi tạo ngoại vi; phân biệt `DEEP_SLEEP_EXT1_GPIO16`, `POWER_ON`, `SOFTWARE_RESET` và `ABNORMAL_RESET`.
+  * Nếu người dùng vẫn đang giữ nút `GPIO 16` lúc đánh thức, tự chờ nhả ổn định trước khi nhận input thường; đã kiểm chứng thực tế hoạt động ổn định cả khi cắm USB lẫn khi rút USB.

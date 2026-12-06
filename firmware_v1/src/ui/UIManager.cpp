@@ -133,6 +133,12 @@ void UIManager::notifyActivity() {
     }
 }
 
+bool UIManager::consumePowerOffRequest() {
+    if (!powerOffRequested_) return false;
+    powerOffRequested_ = false;
+    return true;
+}
+
 void UIManager::applySettingsLive() {
     const AppSettings& cfg = settings_.get();
     display_.setBrightness(cfg.brightness);
@@ -199,6 +205,9 @@ void UIManager::handleInput(InputEvent ev) {
             break;
         case ScreenId::BATTERY_INFO:
             handleBatteryInfoInput(ev);
+            break;
+        case ScreenId::POWER_OFF_CONFIRM:
+            handlePowerOffConfirmInput(ev);
             break;
     }
     dirty_ = true;
@@ -544,6 +553,10 @@ void UIManager::handleSettingsInput(InputEvent ev) {
                     }
                 }
                 haptic_.confirm();
+            } else if (settingsIndex_ == 12) {
+                powerOffConfirmYes_ = false; // Default to Cancel to prevent accidental deep sleep
+                screen_ = ScreenId::POWER_OFF_CONFIRM;
+                haptic_.click();
             } else {
                 settingsEditing_ = true;
                 haptic_.click();
@@ -710,6 +723,26 @@ void UIManager::handleBatteryInfoInput(InputEvent ev) {
     }
 }
 
+void UIManager::handlePowerOffConfirmInput(InputEvent ev) {
+    if (ev == InputEvent::ROTATE_RIGHT || ev == InputEvent::ROTATE_LEFT) {
+        powerOffConfirmYes_ = !powerOffConfirmYes_;
+        haptic_.click();
+    } else if (ev == InputEvent::PRESS) {
+        if (powerOffConfirmYes_) {
+            settings_.save();
+            powerOffRequested_ = true;
+            haptic_.confirm();
+        } else {
+            screen_ = ScreenId::SETTINGS;
+            haptic_.click();
+        }
+    } else if (ev == InputEvent::LONG_PRESS) {
+        powerOffConfirmYes_ = false;
+        screen_ = ScreenId::SETTINGS;
+        haptic_.click();
+    }
+}
+
 // ==================== RENDERERS & ICONS ====================
 
 void UIManager::render() {
@@ -728,6 +761,7 @@ void UIManager::render() {
         case ScreenId::SETTINGS:        drawSettings(s);       break;
         case ScreenId::CLOCK_SET:       drawClockSet(s);       break;
         case ScreenId::BATTERY_INFO:    drawBatteryInfo(s);    break;
+        case ScreenId::POWER_OFF_CONFIRM: drawPowerOffConfirm(s); break;
     }
     display_.pushCanvas();
 }
@@ -1459,7 +1493,8 @@ void UIManager::drawSettings(TFT_eSprite& s) {
         "Bật Wi-Fi",
         "Bật BLE",
         "Chỉnh ngày giờ",
-        "Web UI (5 phút)"
+        "Web UI (5 phút)",
+        "Tắt nguồn (Sleep)"
     };
 
     constexpr int visible = 4;
@@ -1507,11 +1542,51 @@ void UIManager::drawSettings(TFT_eSprite& s) {
                     }
                 }
                 break;
+            case 12:
+                snprintf(val, sizeof(val), "Mở →");
+                break;
         }
         s.setTextDatum(MR_DATUM);
         s.setTextColor(sel ? TFT_YELLOW : COL_ACCENT, bg, false);
         s.drawString(val, DisplayDriver::WIDTH - 12, y + 12);
     }
+}
+
+void UIManager::drawPowerOffConfirm(TFT_eSprite& s) {
+    s.fillSprite(COL_BG_DARK);
+    s.fillRect(0, 0, DisplayDriver::WIDTH, 22, COL_BAR_BG);
+    useFont(s, FontSlot::VN16);
+    s.setTextDatum(ML_DATUM);
+    s.setTextColor(COL_SUNDAY, COL_BAR_BG, false);
+    s.drawString("Tắt nguồn sâu", 8, 12);
+
+    useFont(s, FontSlot::VN14);
+    s.setTextDatum(MR_DATUM);
+    s.setTextColor(COL_MUTED, COL_BAR_BG, false);
+    s.drawString("Xoay:Chọn · Bấm", DisplayDriver::WIDTH - 6, 12);
+
+    s.setTextDatum(MC_DATUM);
+    useFont(s, FontSlot::VN16);
+    s.setTextColor(TFT_WHITE, COL_BG_DARK, false);
+    s.drawString("Đưa máy vào Deep Sleep?", DisplayDriver::WIDTH / 2, 46);
+
+    useFont(s, FontSlot::VN14);
+    s.setTextColor(COL_MUTED, COL_BG_DARK, false);
+    s.drawString("Nhấn nút xoay để bật lại", DisplayDriver::WIDTH / 2, 68);
+
+    // Two side-by-side buttons: [ Hủy ] (default) | [ Tắt nguồn ]
+    uint16_t cancelBg = !powerOffConfirmYes_ ? COL_HIGHLIGHT : COL_CARD_BG;
+    uint16_t okBg     =  powerOffConfirmYes_ ? COL_SUNDAY    : COL_CARD_BG;
+
+    s.fillRoundRect(16, 90, 96, 30, 6, cancelBg);
+    s.fillRoundRect(128, 90, 96, 30, 6, okBg);
+
+    useFont(s, FontSlot::VN16);
+    s.setTextColor(TFT_WHITE, cancelBg, false);
+    s.drawString("Hủy", 64, 106);
+
+    s.setTextColor(powerOffConfirmYes_ ? TFT_BLACK : TFT_WHITE, okBg, false);
+    s.drawString("Tắt nguồn", 176, 106);
 }
 
 void UIManager::drawBatteryInfo(TFT_eSprite& s) {

@@ -33,7 +33,8 @@ enum class ScreenId : uint8_t {
     CONNECT,
     SETTINGS,
     CLOCK_SET,
-    BATTERY_INFO
+    BATTERY_INFO,
+    POWER_OFF_CONFIRM
 };
 
 class UIManager {
@@ -56,6 +57,7 @@ public:
     void update();
     void forceRedraw() { dirty_ = true; }
     void notifyActivity();
+    bool consumePowerOffRequest();
 
     ScreenId currentScreen() const { return screen_; }
 
@@ -90,6 +92,7 @@ private:
     void drawSettings(TFT_eSprite& s);
     void drawClockSet(TFT_eSprite& s);
     void drawBatteryInfo(TFT_eSprite& s);
+    void drawPowerOffConfirm(TFT_eSprite& s);
 
     void openQuickMenu();
     void handleHomeInput(InputEvent ev);
@@ -103,6 +106,7 @@ private:
     void handleSettingsInput(InputEvent ev);
     void handleClockSetInput(InputEvent ev);
     void handleBatteryInfoInput(InputEvent ev);
+    void handlePowerOffConfirmInput(InputEvent ev);
 
     void applySettingsLive();
     void enterClockSet();
@@ -166,7 +170,11 @@ private:
     int8_t settingsIndex_  = 0;
     int8_t settingsScroll_ = 0;
     bool   settingsEditing_ = false;
-    static constexpr int8_t SETTINGS_COUNT = 12;
+    static constexpr int8_t SETTINGS_COUNT = 13;
+
+    // Power-off confirmation dialog state (default false = Cancel selected)
+    bool   powerOffConfirmYes_ = false;
+    bool   powerOffRequested_  = false;
 
     // Clock edit state
     DateTime editDt_ = {};

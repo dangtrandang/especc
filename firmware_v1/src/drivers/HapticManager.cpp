@@ -61,3 +61,14 @@ void HapticManager::update() {
         stop();
     }
 }
+
+void HapticManager::prepareForDeepSleep() {
+    stop();
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+    ledcDetach(BoardPins::VIB_IN);
+#else
+    ledcDetachPin(BoardPins::VIB_IN);
+#endif
+    pinMode(BoardPins::VIB_IN, OUTPUT);
+    digitalWrite(BoardPins::VIB_IN, LOW);
+}

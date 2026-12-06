@@ -125,3 +125,50 @@ void DisplayDriver::pushCanvas() {
         canvas_.pushSprite(0, 0);
     }
 }
+
+void DisplayDriver::prepareForDeepSleep() {
+    // 1. Backlight off & detach LEDC PWM
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+    ledcWrite(BoardPins::PIN_TFT_BL, 0);
+    ledcDetach(BoardPins::PIN_TFT_BL);
+#else
+    ledcWrite(BoardPins::PWM_CH_BACKLIGHT, 0);
+    ledcDetachPin(BoardPins::PIN_TFT_BL);
+#endif
+
+    // 2. Put ST7789 into DISPOFF + SLPIN before cutting rail power
+    tft_.writecommand(0x28); // DISPOFF
+    tft_.writecommand(0x10); // SLPIN
+    asleep_ = true;
+    dimmed_ = false;
+
+    // 3. Ensure onboard WS2812 RGB LED is OFF and data pin driven LOW
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+    rgbLedWrite(BoardPins::PIN_RGB_LED, 0, 0, 0);
+#else
+    neopixelWrite(BoardPins::PIN_RGB_LED, 0, 0, 0);
+#endif
+    pinMode(BoardPins::PIN_RGB_LED, OUTPUT);
+    digitalWrite(BoardPins::PIN_RGB_LED, LOW);
+
+    // 4. Drive TFT SPI & I2C pins LOW/Hi-Z BEFORE cutting GPIO21 rail to prevent back-power leakage
+    const int lowPins[] = {
+        BoardPins::PIN_TFT_MOSI,
+        BoardPins::PIN_TFT_SCLK,
+        BoardPins::PIN_TFT_CS,
+        BoardPins::PIN_TFT_DC,
+        BoardPins::PIN_TFT_RST,
+        BoardPins::PIN_TFT_BL
+    };
+    for (int p : lowPins) {
+        pinMode(p, OUTPUT);
+        digitalWrite(p, LOW);
+    }
+    pinMode(BoardPins::PIN_TFT_MISO, INPUT);
+    pinMode(BoardPins::I2C_SDA, INPUT);
+    pinMode(BoardPins::I2C_SCL, INPUT);
+
+    // 5. Cut physical VCC rail for TFT & I2C sensors (GPIO21 Active HIGH -> LOW)
+    pinMode(BoardPins::PIN_TFT_I2C_POWER, OUTPUT);
+    digitalWrite(BoardPins::PIN_TFT_I2C_POWER, LOW);
+}

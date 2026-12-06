@@ -34,6 +34,7 @@ public:
 
     void begin();
     void update();
+    void stop();
     bool isRunning() const { return running_; }
 
 private:

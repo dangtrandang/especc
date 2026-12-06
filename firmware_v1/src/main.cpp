@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <ArduinoOTA.h>
+#include <WiFi.h>
 #include "board_pins.h"
 #include "drivers/DisplayDriver.h"
 #include "drivers/InputManager.h"
@@ -11,6 +12,7 @@
 #include "core/CalendarManager.h"
 #include "core/WallpaperManager.h"
 #include "core/BatteryLogger.h"
+#include "core/DeepSleepManager.h"
 #include "net/WiFiManager.h"
 #include "net/BLEManager.h"
 #include "net/HAManager.h"
@@ -37,6 +39,39 @@ WebManager webMgr(display, sensors, haptic, power, settings, clockMgr, wallMgr, 
 static String cliLine;
 static bool otaStarted = false;
 
+static void executePowerOffDeepSleep(PowerOffReason reason) {
+    Serial.printf("[POWEROFF] Starting Deep Sleep shutdown (reason=%s)...\n",
+                  DeepSleepManager::reasonLabel(reason));
+    Serial.flush();
+
+    bool onBattery = power.isBatteryMode();
+
+    // 1. Stop OTA, Web Server, and Home Assistant REST task safely
+    if (otaStarted) {
+        ArduinoOTA.end();
+        otaStarted = false;
+    }
+    webMgr.stop();
+    haMgr.prepareForDeepSleep(1500);
+
+    // 2. Flush active battery session to NVS before cutting rails
+    batLog.prepareForDeepSleep();
+
+    // 3. Shut down Wi-Fi and BLE completely (preserves NVS credentials)
+    WiFi.disconnect(true, false);
+    WiFi.mode(WIFI_OFF);
+    bleMgr.shutdownForDeepSleep();
+
+    // 4. Sleep sensors & stop I2C, stop haptic, park SPI/I2C pins & cut GPIO21 rail
+    sensors.prepareForDeepSleep();
+    haptic.prepareForDeepSleep();
+    display.prepareForDeepSleep();
+    input.prepareForDeepSleep();
+
+    // 5. Wait for button release, write RTC journal, hold pads, arm EXT1 GPIO16, sleep
+    DeepSleepManager::enterDeepSleep(reason, onBattery);
+}
+
 static void printCliHelp() {
     Serial.println("--- Serial CLI Commands (Stage 4) ---");
     Serial.println("  wifi set <ssid>|<pass>  : Save Wi-Fi credentials to NVS & connect");
@@ -53,6 +88,7 @@ static void printCliHelp() {
     Serial.println("  ha toggle <idx>         : Toggle entity by index");
     Serial.println("  power scan              : Scan I2C fuel gauge & ADC1 pins for battery");
     Serial.println("  power status            : Show USB/Battery mode, CPU MHz, state, sensors");
+    Serial.println("  power off               : Enter Deep Sleep Power Off (wake via ENC_SW GPIO16)");
     Serial.println("  web temp                : Enable Web/OTA for 5 minutes in Battery Mode");
     Serial.println("  screen sleep | wake     : Sleep or wake ST7789 display");
 }
@@ -195,6 +231,8 @@ static void handleCliCommand(String cmd) {
                       sensors.isBmpActive() ? "ON" : "SLEEP",
                       sensors.isQmiActive() ? "ON" : "SLEEP",
                       bleMgr.stateShort());
+    } else if (cmd.equalsIgnoreCase("power off")) {
+        executePowerOffDeepSleep(PowerOffReason::SERIAL_CLI);
     } else if (cmd.equalsIgnoreCase("web temp")) {
         power.enableRemoteServicesTemp(PowerManager::REMOTE_TEMP_DEFAULT_MS);
         ui.forceRedraw();
@@ -222,6 +260,9 @@ static void pollSerialCli() {
 }
 
 void setup() {
+    // Must run BEFORE any peripheral/Display/I2C/Haptic/Input init
+    DeepSleepBootInfo boot = DeepSleepManager::earlyBootRecovery();
+
     Serial.begin(115200);
     uint32_t t0 = millis();
     while (!Serial && (millis() - t0 < 2500)) {
@@ -233,6 +274,12 @@ void setup() {
     Serial.println("  TS-ESP32-S3 FIRMWARE v1 - STAGE 4");
     Serial.println("  Home Assistant Direct Wi-Fi (REST + WSS)");
     Serial.println("==========================================");
+    Serial.printf("[BOOT] Wake=%s | Journal=%s | OffCount=%lu | HoldsRel=%d | BtnWait=%d\n",
+                  DeepSleepManager::wakeKindLabel(boot.wakeKind),
+                  boot.journalValid ? "OK" : "NONE",
+                  static_cast<unsigned long>(boot.powerOffCount),
+                  boot.holdsReleased ? 1 : 0,
+                  boot.waitedBtnRel ? 1 : 0);
 
     bool okSettings = settings.begin();
     const AppSettings& cfg = settings.get();
@@ -316,6 +363,9 @@ void loop() {
     InputEvent ev = input.poll();
     if (ev != InputEvent::NONE) {
         ui.handleInput(ev);
+    }
+    if (ui.consumePowerOffRequest()) {
+        executePowerOffDeepSleep(PowerOffReason::USER_MENU);
     }
 
     ui.update();

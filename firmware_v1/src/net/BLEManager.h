@@ -43,6 +43,7 @@ public:
     void begin(bool enabled);
     void setEnabled(bool enabled);
     void update();
+    void shutdownForDeepSleep();
 
     // Demand-based advertising window (never advertises indefinitely)
     void requestAdvertising(uint8_t usageMask, uint32_t durationMs = DEFAULT_ADV_WINDOW_MS);

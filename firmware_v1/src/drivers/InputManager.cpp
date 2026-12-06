@@ -67,6 +67,17 @@ bool InputManager::begin() {
     return true;
 }
 
+void InputManager::prepareForDeepSleep() {
+    detachInterrupt(digitalPinToInterrupt(BoardPins::ENC_CLK));
+    detachInterrupt(digitalPinToInterrupt(BoardPins::ENC_DT));
+    detachInterrupt(digitalPinToInterrupt(BoardPins::ENC_SW));
+    notifyTask_ = nullptr;
+    swEdgePending_ = false;
+    // Park CLK/DT as plain high-Z inputs (no internal pull fighting external resistors)
+    pinMode(BoardPins::ENC_CLK, INPUT);
+    pinMode(BoardPins::ENC_DT,  INPUT);
+}
+
 bool InputManager::waitForEvent(uint32_t maxWaitMs) {
     if (maxWaitMs == 0) return false;
 

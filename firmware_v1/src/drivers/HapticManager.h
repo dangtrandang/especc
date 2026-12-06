@@ -14,6 +14,7 @@ public:
     void click();      // Uses configured intensity/duration
     void confirm();    // Stronger/longer confirmation pulse
     void stop();
+    void prepareForDeepSleep();
 
     bool isActive() const { return active_; }
 

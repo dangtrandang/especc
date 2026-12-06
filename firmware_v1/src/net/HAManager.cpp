@@ -180,6 +180,23 @@ void HAManager::notifyTask() {
     }
 }
 
+void HAManager::prepareForDeepSleep(uint32_t timeoutMs) {
+    shuttingDown_ = true;
+    reqTest_ = false;
+    reqReload_ = false;
+    reqConfig_ = false;
+    reqToggleIdx_ = -1;
+    notifyTask();
+
+    uint32_t startMs = millis();
+    while ((millis() - startMs) < timeoutMs) {
+        if (state() != HaState::BUSY) {
+            break;
+        }
+        delay(20);
+    }
+}
+
 void HAManager::onConfigUpdated() {
     reqConfig_ = true;
     notifyTask();
@@ -832,6 +849,9 @@ bool HAManager::doRestToggleEntity(const ParsedUrl& u, int index) {
 }
 
 void HAManager::taskLoop() {
+    if (shuttingDown_) {
+        return;
+    }
     bool wifiOk = wifi_.isConnected();
 
     if (reqConfig_) {
