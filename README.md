@@ -180,7 +180,7 @@ Tất cả thông tin nhạy cảm (mật khẩu Wi-Fi, URL & Long-Lived Access 
   * Nâng cấp `PowerManager::voltageToPercent()` sang đường cong xả **LiPo 1S phi tuyến 11 điểm** (`3.30V–4.20V`) thay cho nội suy tuyến tính.
   * Lấy mẫu điện áp/% pin mỗi **5 phút** vào ring buffer RAM (`96` điểm ≈ 8 giờ) để vẽ biểu đồ.
 * **Web Dashboard — Trang thống nhất `System & Power` (`GET /api/status` chỉ đọc + `GET /api/battery`, `POST /api/battery/clear`):**
-  * Gom 4 card rõ ràng trên 1 trang responsive: **Battery** (`%`, `V`, ước tính `mA` ADC, biểu đồ SVG, bảng ngày & phiên), **CPU & Memory** (xung CPU thực tế `MHz`, **CPU Load thật Core 0 / Core 1** đo bằng FreeRTOS `uxTaskGetSystemState()`, Free Heap / Min Free Heap, Uptime), **Power Management** (`USB_MODE`/`BATTERY_MODE`, `ACTIVE`/`DIM`/`SCREEN_OFF`, Wi-Fi Modem Sleep, BLE, cảm biến, Light/Deep Sleep) và **Power Control** (khung điều khiển CPU/Power Profile cho giai đoạn sau).
+  * Gom 4 card rõ ràng trên 1 trang responsive: **Battery** (`%`, `V`, ước tính `mA` ADC, biểu đồ SVG, bảng ngày & phiên), **CPU & Memory** (xung CPU thực tế `MHz`, **CPU Load thật Core 0 / Core 1** đo bằng FreeRTOS `uxTaskGetSystemState()`, Free Heap / Min Free Heap, Uptime), **Power Management** (`USB_MODE`/`BATTERY_MODE`, `ACTIVE`/`DIM`/`SCREEN_OFF`, Wi-Fi Modem Sleep, BLE, cảm biến, Auto Deep Sleep / Wi-Fi Nap) và **Điều khiển Nguồn & Ngủ sâu** (điều khiển trực tiếp Auto Deep Sleep, Wi-Fi Nap, đồng bộ giờ, Reboot & Deep Sleep).
 * **Xem nhanh trên màn hình mạch (`Menu nhanh → Hệ thống & Pin`, ngang hàng Cảm biến & Wi-Fi/BLE):**
   * Giao diện **2 trang** (xoay encoder lật trang `1/2 ↔ 2/2`): Trang 1 hiển thị thanh tiến trình pin, `%`, `V`, phiên hiện tại/gần nhất & tổng ngày; Trang 2 hiển thị xung CPU, thanh **CPU Load Core 0 / Core 1**, RAM Free/Min và trạng thái Wi-Fi/BLE/Sleep.
 
@@ -209,3 +209,18 @@ Tất cả thông tin nhạy cảm (mật khẩu Wi-Fi, URL & Long-Lived Access 
 * **Phục hồi khi thức dậy (`earlyBootRecovery` ngay đầu `setup()`):**
   * Nhả sạch `gpio_hold_dis()` / `gpio_deep_sleep_hold_dis()` / `rtc_gpio_deinit()` trước khi khởi tạo ngoại vi; phân biệt `DEEP_SLEEP_EXT1_GPIO16`, `POWER_ON`, `SOFTWARE_RESET` và `ABNORMAL_RESET`.
   * Nếu người dùng vẫn đang giữ nút `GPIO 16` lúc đánh thức, tự chờ nhả ổn định trước khi nhận input thường; đã kiểm chứng thực tế hoạt động ổn định cả khi cắm USB lẫn khi rút USB.
+
+### 6.14. Tối ưu dung lượng Flash (`88.4% → 83.7%`, tiết kiệm ~90 KB)
+* **Nén Gzip Web Dashboard (`WebManager` + `tools/gen_web_index.py`):**
+  * Tách giao diện Web nguồn ra [firmware_v1/src/net/web_index.html](firmware_v1/src/net/web_index.html), nén gzip mức 9 (`mtime=0`) thành [firmware_v1/src/net/WebIndexHtmlGz.h](firmware_v1/src/net/WebIndexHtmlGz.h) (`~73.3 KB → ~18.5 KB`, tiết kiệm **~54.8 KB** Flash) và phục vụ trực tiếp với header `Content-Encoding: gzip`, `Cache-Control: no-cache` trong `WebManager::handleRoot()`.
+* **Tắt font bitmap `TFT_eSPI` không dùng ([firmware_v1/platformio.ini](firmware_v1/platformio.ini)):**
+  * Gỡ `-DLOAD_FONT2=1`, `-DLOAD_FONT4=1`, `-DLOAD_FONT6=1`, `-DLOAD_GFXFF=1` (toàn bộ UI chỉ dùng Smooth Font tiếng Việt `vn_font_14/16`, `vn_clock_54`; giữ `-DLOAD_GLCD=1` theo yêu cầu của `SMOOTH_FONT`) → tiết kiệm **14.3 KB** Flash.
+* **Tắt vai trò BLE Central & Observer không dùng trong `NimBLE-Arduino`:**
+  * Thêm `-DCONFIG_BT_NIMBLE_ROLE_CENTRAL_DISABLED` và `-DCONFIG_BT_NIMBLE_ROLE_OBSERVER_DISABLED` (giữ nguyên 100% BLE HID Media Keys, NUS UART, Bonding/Reconnect và `NimBLEDevice::deinit(false)` cho Deep Sleep) → tiết kiệm **27.7 KB** Flash (`11.3 KB` từ `libNimBLE-Arduino.a` + `15.9 KB` cụm `sscanf` từ `libc.a`).
+
+### 6.15. Điều khiển đầy đủ từ Web Dashboard (`System & Power` + `BLE HID`)
+* **Card 4 — Điều khiển Nguồn & Ngủ sâu (`POST /api/system`):**
+  * Thay thế khung placeholder cũ bằng điều khiển trực tiếp lưu NVS: **Tự tắt sâu (`Auto Deep Sleep`: `Tắt` / `3 giờ` / `6 giờ`)**, **Wi-Fi Nap (`Tắt` / `60s` / `120s` / `300s`)**, **Đồng bộ giờ trình duyệt** (`datetime`), **Đồng bộ NTP**, **Khởi động lại** và **Đưa vào Deep Sleep** (có hộp thoại xác nhận, thực thi trình tự shutdown an toàn qua `webMgr.consumePowerOffRequest()`).
+  * Cập nhật Card 3 (`3. Power Management`) hiển thị động trạng thái thực tế của `Auto Deep Sleep / Wi-Fi Nap`.
+* **Tab `Thiết bị → Bluetooth BLE` (`POST /api/ble`):**
+  * Bổ sung nút **Quảng bá 60s** (`advertise`) và 5 nút điều khiển nhạc **BLE HID Media Keys** (`⏮ Trước`, `⏯ Phát/Dừng`, `⏭ Tiếp`, `🔉 Vol-`, `🔊 Vol+`) trực tiếp từ trình duyệt.
