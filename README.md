@@ -171,3 +171,11 @@ Tất cả thông tin nhạy cảm (mật khẩu Wi-Fi, URL & Long-Lived Access 
   * `PowerManager` tự phân biệt `USB_MODE` và `BATTERY_MODE` (debounce `1.5s` theo USB SOF): cắm USB chạy `240 MHz` + Web/OTA luôn bật; chạy pin hạ CPU xuống **`160 MHz`**, giãn nhịp `loop()` (`10 ms` khi `DIM`, `25 ms` khi `SCREEN_OFF`), vẫn giữ ngắt cứng Encoder đánh thức tức thì.
   * `WiFiManager` bật `WIFI_PS_MAX_MODEM` khi màn hình tắt trên pin (giữ kết nối AP cho HA phản hồi tức thì) và thêm retry backoff (`15s → 60s → 300s`) khi mất sóng.
   * Tự động dừng `WebServer` và `ArduinoOTA` khi rút cáp USB; bổ sung mục **`Web UI (5 phút)`** ngay trong màn hình `Cài đặt` (và CLI `web temp`, `power status`) để bật tạm Web Dashboard/OTA 5 phút khi đang chạy pin mà không cần cắm USB.
+
+### 6.11. Battery Monitor & Usage Statistics (`BatteryLogger`)
+* **Theo dõi phiên & Thống kê theo ngày (`NVS` namespace riêng `"bat_log"`):**
+  * Tự động ghi nhận phiên xả pin khi chuyển sang `BATTERY_MODE` (rút USB → cắm USB), lưu tối đa **12 phiên** (≥ 60 giây) và **7 ngày** tổng hợp vào NVS (checkpoint tự động mỗi 10 phút khi chạy pin để không mất dữ liệu nếu cạn pin).
+  * Nâng cấp `PowerManager::voltageToPercent()` sang đường cong xả **LiPo 1S phi tuyến 11 điểm** (`3.30V–4.20V`) thay cho nội suy tuyến tính.
+  * Lấy mẫu điện áp/% pin mỗi **5 phút** vào ring buffer RAM (`96` điểm ≈ 8 giờ) để vẽ biểu đồ.
+* **Web Dashboard — Tab `Pin & Thống kê` (`GET /api/battery`, `POST /api/battery/clear`):**
+  * Hiển thị dung lượng còn lại (`%`), điện áp (`V`), thời gian chạy pin phiên hiện tại, ước tính thời gian còn lại, dòng tiêu thụ trung bình ước tính (`mA` trên pin LiPo 450mAh qua ADC), biểu đồ lịch sử SVG, bảng thống kê theo ngày và lịch sử từng phiên.

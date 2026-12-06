@@ -154,10 +154,19 @@ bool PowerManager::readMax17048(float& outV, int8_t& outPct) const {
 }
 
 int8_t PowerManager::voltageToPercent(float v) {
-    if (v <= 3.30f) return 0;
-    if (v >= 4.20f) return 100;
-    float pct = (v - 3.30f) / (4.20f - 3.30f) * 100.0f;
-    return static_cast<int8_t>(pct + 0.5f);
+    // Nonlinear LiPo 1S discharge curve (more accurate than linear interpolation)
+    static constexpr float kVolt[] = {3.30f, 3.68f, 3.73f, 3.76f, 3.79f, 3.82f, 3.87f, 3.95f, 4.02f, 4.11f, 4.20f};
+    static constexpr float kPct[]  = {  0.0f,  10.0f, 20.0f, 30.0f, 40.0f, 50.0f, 60.0f, 70.0f, 80.0f, 90.0f, 100.0f};
+    if (v <= kVolt[0]) return 0;
+    if (v >= kVolt[10]) return 100;
+    for (int i = 0; i < 10; ++i) {
+        if (v <= kVolt[i + 1]) {
+            float t = (v - kVolt[i]) / (kVolt[i + 1] - kVolt[i]);
+            float pct = kPct[i] + t * (kPct[i + 1] - kPct[i]);
+            return static_cast<int8_t>(pct + 0.5f);
+        }
+    }
+    return 100;
 }
 
 void PowerManager::setBatteryAdcPin(int gpioPin, float dividerRatio) {

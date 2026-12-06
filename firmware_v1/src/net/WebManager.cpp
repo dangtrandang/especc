@@ -128,6 +128,13 @@ input[type=range]{width:100%;accent-color:var(--ac);cursor:pointer}
 .toast.ok{border-color:rgba(34,197,94,.45);color:var(--ok)}
 .toast.err{border-color:rgba(239,68,68,.45);color:var(--err)}
 .mut{color:var(--mut);font-size:12px}
+/* Tables & Battery Chart */
+.tbl{width:100%;border-collapse:collapse;font-size:13px}
+.tbl th,.tbl td{padding:9px 10px;border-bottom:1px solid var(--bd);text-align:left;white-space:nowrap}
+.tbl th{color:var(--mut);font-size:12px;font-weight:600}
+.tbl tr:last-child td{border-bottom:none}
+.tbl-wrap{overflow-x:auto}
+.chart-box{width:100%;height:190px;background:var(--bg);border:1px solid var(--bd);border-radius:var(--r-sm);padding:10px}
 /* Mobile Bottom Nav */
 .bnav{display:none}
 @media(max-width:960px){.kpis{grid-template-columns:repeat(2,1fr)}.grid2,.grid3{grid-template-columns:1fr}}
@@ -158,6 +165,7 @@ input[type=range]{width:100%;accent-color:var(--ac);cursor:pointer}
     <button data-tab="overview" class="act" onclick="go('overview')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Tổng quan</button>
     <button data-tab="ha" onclick="go('ha')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg>Home Assistant</button>
     <button data-tab="sensors" onclick="go('sensors')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/></svg>Cảm biến</button>
+    <button data-tab="battery" onclick="go('battery')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="18" height="10" rx="2"/><line x1="22" y1="11" x2="22" y2="13"/></svg>Pin &amp; Thống kê</button>
     <button data-tab="device" onclick="go('device')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></svg>Thiết bị</button>
     <button data-tab="settings" onclick="go('settings')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Cài đặt</button>
   </nav>
@@ -316,6 +324,41 @@ input[type=range]{width:100%;accent-color:var(--ac);cursor:pointer}
     </div>
   </section>
 
+  <!-- 3B. BATTERY STATISTICS -->
+  <section id="sec-battery" class="sec">
+    <div class="grid3" style="margin-bottom:16px">
+      <div class="metric"><div class="metric-l">Dung lượng còn lại</div><div class="metric-v"><span id="bPct">--</span><span class="metric-u">%</span></div><div class="mut" id="bModeSub" style="margin-top:4px">--</div></div>
+      <div class="metric"><div class="metric-l">Điện áp pin</div><div class="metric-v"><span id="bVolt">--</span><span class="metric-u">V</span></div><div class="mut" id="bStateSub" style="margin-top:4px">--</div></div>
+      <div class="metric"><div class="metric-l">Dòng tiêu thụ TB (ước tính)</div><div class="metric-v"><span id="bMa">--</span><span class="metric-u">mA</span></div><div class="mut" style="margin-top:4px">Pin LiPo 450mAh (ước tính ADC)</div></div>
+    </div>
+    <div class="grid2" style="margin-bottom:16px">
+      <div class="metric"><div class="metric-l">Thời gian chạy pin (phiên hiện tại)</div><div class="metric-v" style="font-size:22px" id="bCurDur">Đang cắm USB</div><div class="mut" id="bCurInfo" style="margin-top:4px">--</div></div>
+      <div class="metric"><div class="metric-l">Ước tính thời gian còn lại</div><div class="metric-v" style="font-size:22px" id="bRem">--</div><div class="mut" style="margin-top:4px">Cần chạy pin ≥ 2 phút và sụt ≥ 1% để ước tính</div></div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">
+        <div><div class="card-t">Biểu đồ lịch sử pin (mỗi 5 phút)</div><div class="card-s">Hiển thị tối đa 8 giờ gần nhất (RAM)</div></div>
+        <div style="display:flex;gap:8px">
+          <button class="btn sm" onclick="loadBattery(true)">Làm mới</button>
+          <button class="btn sm err" onclick="clearBattery()">Xóa lịch sử</button>
+        </div>
+      </div>
+      <div id="bChart" class="chart-box"><div class="mut">Đang tải dữ liệu...</div></div>
+      <div class="mut" style="margin-top:8px">Lưu ý: Phần trăm, dòng mA và thời gian còn lại được ước tính từ đường cong điện áp LiPo 450mAh qua ADC (chưa có cảm biến dòng phần cứng).</div>
+    </div>
+
+    <div class="card">
+      <div class="card-h"><div><div class="card-t">Thống kê theo ngày (NVS)</div><div class="card-s">Tổng thời gian chạy bằng pin mỗi ngày (lưu tối đa 7 ngày)</div></div></div>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Ngày</th><th>Tổng chạy pin</th><th>Số phiên</th><th>% tiêu hao</th><th>Dòng TB ước tính</th></tr></thead><tbody id="bDays"><tr><td colspan="5" class="mut">Chưa có dữ liệu</td></tr></tbody></table></div>
+    </div>
+
+    <div class="card">
+      <div class="card-h"><div><div class="card-t">Lịch sử từng phiên (Rút sạc → Cắm sạc)</div><div class="card-s">Lưu tự động các phiên chạy pin ≥ 1 phút vào NVS (tối đa 12 phiên)</div></div></div>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Ngày</th><th>Khung giờ</th><th>Thời lượng</th><th>Pin</th><th>Điện áp</th><th>Dòng TB ước tính</th></tr></thead><tbody id="bSess"><tr><td colspan="6" class="mut">Chưa có phiên hoàn tất</td></tr></tbody></table></div>
+    </div>
+  </section>
+
   <!-- 4. DEVICE -->
   <section id="sec-device" class="sec">
     <div class="grid2">
@@ -449,6 +492,7 @@ input[type=range]{width:100%;accent-color:var(--ac);cursor:pointer}
   <button data-tab="overview" class="act" onclick="go('overview')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Tổng quan</button>
   <button data-tab="ha" onclick="go('ha')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg>HA</button>
   <button data-tab="sensors" onclick="go('sensors')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/></svg>Cảm biến</button>
+  <button data-tab="battery" onclick="go('battery')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="18" height="10" rx="2"/><line x1="22" y1="11" x2="22" y2="13"/></svg>Pin</button>
   <button data-tab="device" onclick="go('device')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></svg>Thiết bị</button>
   <button data-tab="settings" onclick="go('settings')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Cài đặt</button>
 </nav>
@@ -459,7 +503,7 @@ input[type=range]{width:100%;accent-color:var(--ac);cursor:pointer}
 <script>
 const g=id=>document.getElementById(id);
 const esc=s=>String(s||'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
-const TITLES={overview:'Tổng quan',ha:'Home Assistant',sensors:'Cảm biến',device:'Thiết bị',settings:'Cài đặt'};
+const TITLES={overview:'Tổng quan',ha:'Home Assistant',sensors:'Cảm biến',battery:'Pin & Thống kê',device:'Thiết bị',settings:'Cài đặt'};
 let curTab='overview', busy=false, otaRunning=false, catLoaded=false, dragging=false, dragIdx=-1;
 let haCatalog=[], haPicked=new Set(), haActive=[], haDomFilter='all', toastTimer=null;
 let wallImgObj=null, wallIsGif=false, wallRawFile=null;
@@ -478,6 +522,83 @@ function go(tab){
   document.querySelectorAll('.sec').forEach(s=>s.classList.toggle('act',s.id==='sec-'+tab));
   document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('act',b.dataset.tab===tab));
   if(tab==='ha' && !catLoaded) loadCatalog(false);
+  if(tab==='battery') loadBattery(false);
+}
+
+function fmtDur(sec){
+  sec=Math.max(0,Math.floor(sec||0));
+  const h=Math.floor(sec/3600), m=Math.floor((sec%3600)/60), s=sec%60;
+  if(h>0) return h+' giờ '+m+' phút';
+  if(m>0) return m+' phút '+s+'s';
+  return s+' giây';
+}
+
+function renderBatChart(samples){
+  const box=g('bChart');
+  if(!samples||!samples.length){box.innerHTML='<div class="mut">Chưa có điểm dữ liệu biểu đồ</div>';return;}
+  const W=620,H=165,pl=36,pr=12,pt=12,pb=24,cw=W-pl-pr,ch=H-pt-pb;
+  const pts=samples.map((p,i)=>{
+    const x=samples.length===1?(pl+cw/2):(pl+(i/(samples.length-1))*cw);
+    const y=pt+ch-(Math.max(0,Math.min(100,p.pct||0))/100)*ch;
+    return {x,y,p};
+  });
+  const poly=pts.map(o=>o.x.toFixed(1)+','+o.y.toFixed(1)).join(' ');
+  const area=`${pl},${pt+ch} ${poly} ${pts[pts.length-1].x.toFixed(1)},${pt+ch}`;
+  let grid='';
+  [0,25,50,75,100].forEach(v=>{
+    const y=pt+ch-(v/100)*ch;
+    grid+=`<line x1="${pl}" y1="${y.toFixed(1)}" x2="${W-pr}" y2="${y.toFixed(1)}" stroke="rgba(255,255,255,.08)"/>`;
+    grid+=`<text x="${pl-6}" y="${(y+4).toFixed(1)}" fill="#8c9ab5" font-size="10" text-anchor="end">${v}%</text>`;
+  });
+  let xlbl='';
+  const step=Math.max(1,Math.floor(pts.length/5));
+  pts.forEach((o,i)=>{
+    if(i===0||i===pts.length-1||i%step===0){
+      xlbl+=`<text x="${o.x.toFixed(1)}" y="${H-6}" fill="#8c9ab5" font-size="10" text-anchor="middle">${esc(o.p.t)}</text>`;
+    }
+  });
+  const dots=pts.map(o=>`<circle cx="${o.x.toFixed(1)}" cy="${o.y.toFixed(1)}" r="2.8" fill="${o.p.bat?'#22c55e':'#38bdf8'}"><title>${esc(o.p.t)}: ${o.p.pct}% (${(o.p.mv/1000).toFixed(2)}V)</title></circle>`).join('');
+  box.innerHTML=`<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:100%;display:block">${grid}<polygon points="${area}" fill="rgba(56,189,248,.12)"/><polyline fill="none" stroke="#38bdf8" stroke-width="2" points="${poly}"/>${dots}${xlbl}</svg>`;
+}
+
+async function loadBattery(showToast){
+  try{
+    const r=await fetch('/api/battery');
+    const d=await r.json();
+    g('bPct').textContent=d.now.percent>=0?d.now.percent:'--';
+    g('bVolt').textContent=d.now.voltage>0?d.now.voltage.toFixed(2):'--';
+    g('bModeSub').textContent=(d.now.mode||'--')+' · CPU '+(d.now.cpuMhz||0)+' MHz';
+    g('bStateSub').textContent='Trạng thái: '+(d.now.chargeState||'--');
+    if(d.active.active){
+      g('bCurDur').textContent=fmtDur(d.active.durationSec);
+      g('bCurInfo').textContent=`Bắt đầu ${d.active.startTime} · ${d.active.startPct}% → ${d.active.curPct}%`;
+      g('bMa').textContent=d.active.avgMaEst>0?Math.round(d.active.avgMaEst):'--';
+      g('bRem').textContent=d.active.remainSecEst>0?fmtDur(d.active.remainSecEst):'Đang tính...';
+    }else{
+      g('bCurDur').textContent='Đang dùng USB';
+      g('bCurInfo').textContent='Rút cáp USB để bắt đầu ghi phiên xả pin mới';
+      const lastMa=(d.sessions&&d.sessions.length&&d.sessions[0].avgMaEst>0)?d.sessions[0].avgMaEst:0;
+      g('bMa').textContent=lastMa>0?lastMa:'--';
+      g('bRem').textContent='--';
+    }
+    renderBatChart(d.samples||[]);
+    const days=d.days||[];
+    g('bDays').innerHTML=days.length?days.map(x=>{
+      const ma=(x.totalSec>=120&&x.dropPct>0)?Math.round((x.dropPct*4.5)/(x.totalSec/3600)):'--';
+      return `<tr><td>${esc(x.date)}</td><td><b>${fmtDur(x.totalSec)}</b></td><td>${x.sessions}</td><td>-${x.dropPct}%</td><td>${ma==='--'?'--':('~'+ma+' mA')}</td></tr>`;
+    }).join(''):'<tr><td colspan="5" class="mut">Chưa có dữ liệu thống kê theo ngày</td></tr>';
+    const sess=d.sessions||[];
+    g('bSess').innerHTML=sess.length?sess.map(s=>`<tr><td>${esc(s.date)}</td><td>${esc(s.start)} → ${esc(s.end)}</td><td><b>${fmtDur(s.durationSec)}</b></td><td>${s.startPct}% → ${s.endPct}%</td><td>${(s.startMv/1000).toFixed(2)}V → ${(s.endMv/1000).toFixed(2)}V</td><td>${s.avgMaEst>0?('~'+s.avgMaEst+' mA'):'--'}</td></tr>`).join(''):'<tr><td colspan="6" class="mut">Chưa có phiên chạy pin nào được lưu</td></tr>';
+    if(showToast) toast('Đã cập nhật thống kê pin','ok');
+  }catch(e){
+    if(showToast) toast('Lỗi tải thống kê pin','err');
+  }
+}
+
+async function clearBattery(){
+  if(!confirm('Xóa toàn bộ lịch sử phiên & thống kê pin theo ngày trong NVS?')) return;
+  const ok=await post('/api/battery/clear',{},'Đã xóa lịch sử pin');
+  if(ok) loadBattery(false);
 }
 
 function fmtUp(sec){
@@ -862,6 +983,7 @@ async function refresh(){
     g('haCatCnt').textContent=d.ha.catalogCount||0;
     renderEntities(haActive,'haList',true);
     if(curTab==='ha' && !catLoaded && (d.ha.catalogCount||0)>0) loadCatalog(false);
+    if(curTab==='battery') loadBattery(false);
 
     // Sensors tab
     setPill('bmpBadge',!d.sensors.bmpReady?'Lỗi cảm biến':(d.sensors.bmpActive?'Đang đo':'Đang ngủ'),!d.sensors.bmpReady?'err':(d.sensors.bmpActive?'ok':''));
@@ -934,6 +1056,7 @@ WebManager::WebManager(DisplayDriver& display,
                        SettingsManager& settings,
                        ClockManager& clock,
                        WallpaperManager& wallpaper,
+                       BatteryLogger& batLog,
                        WiFiManager& wifi,
                        BLEManager& ble,
                        HAManager& ha,
@@ -945,6 +1068,7 @@ WebManager::WebManager(DisplayDriver& display,
       settings_(settings),
       clock_(clock),
       wallpaper_(wallpaper),
+      batLog_(batLog),
       wifi_(wifi),
       ble_(ble),
       ha_(ha),
@@ -957,6 +1081,8 @@ void WebManager::begin() {
 void WebManager::registerRoutes() {
     server_.on("/", HTTP_GET, [this]() { handleRoot(); });
     server_.on("/api/status", HTTP_GET, [this]() { handleStatus(); });
+    server_.on("/api/battery", HTTP_GET, [this]() { handleBattery(); });
+    server_.on("/api/battery/clear", HTTP_POST, [this]() { handleBatteryClear(); });
     server_.on("/api/wifi/scan", HTTP_GET, [this]() { handleWifiScan(); });
     server_.on("/api/ha/catalog", HTTP_GET, [this]() { handleHaCatalog(); });
     server_.on("/api/display", HTTP_POST, [this]() { handleDisplay(); });
@@ -1097,6 +1223,89 @@ void WebManager::handleStatus() {
     String out;
     serializeJson(doc, out);
     server_.send(200, "application/json", out);
+}
+
+void WebManager::handleBattery() {
+    JsonDocument doc;
+    PowerStatus ps = power_.readStatus();
+    ActiveBatterySession act = batLog_.activeSession();
+
+    doc["now"]["percent"]     = ps.batteryPercent;
+    doc["now"]["voltage"]     = isnan(ps.batteryVoltage) ? 0.0f : ps.batteryVoltage;
+    doc["now"]["chargeState"] = ps.chargeState;
+    doc["now"]["mode"]        = power_.modeLabel();
+    doc["now"]["cpuMhz"]      = power_.currentCpuMhz();
+
+    char tBuf[16];
+    snprintf(tBuf, sizeof(tBuf), "%02u:%02u", act.startHour, act.startMin);
+    doc["active"]["active"]       = act.active;
+    doc["active"]["startTime"]    = tBuf;
+    doc["active"]["durationSec"]  = act.durationSec;
+    doc["active"]["startPct"]     = act.startPct;
+    doc["active"]["curPct"]       = act.curPct;
+    doc["active"]["startMv"]      = act.startMv;
+    doc["active"]["curMv"]        = act.curMv;
+    doc["active"]["avgMaEst"]     = act.avgMaEst;
+    doc["active"]["remainSecEst"] = act.remainSecEst;
+
+    JsonArray smpArr = doc["samples"].to<JsonArray>();
+    int smpCnt = batLog_.sampleCount();
+    for (int i = 0; i < smpCnt; ++i) {
+        BatterySample sm;
+        if (batLog_.getSample(i, sm)) {
+            JsonObject o = smpArr.add<JsonObject>();
+            snprintf(tBuf, sizeof(tBuf), "%02u:%02u", sm.hour, sm.minute);
+            o["t"]   = tBuf;
+            o["pct"] = sm.percent;
+            o["mv"]  = sm.mv;
+            o["bat"] = (sm.onBattery != 0);
+        }
+    }
+
+    JsonArray dayArr = doc["days"].to<JsonArray>();
+    int dayCnt = batLog_.dayCount();
+    for (int i = 0; i < dayCnt; ++i) {
+        DailyBatteryStat ds;
+        if (batLog_.getDay(i, ds)) {
+            JsonObject o = dayArr.add<JsonObject>();
+            snprintf(tBuf, sizeof(tBuf), "%02u/%02u/%04u", ds.day, ds.month, ds.year);
+            o["date"]     = tBuf;
+            o["totalSec"] = ds.totalBatterySec;
+            o["dropPct"]  = ds.totalDropPct;
+            o["sessions"] = ds.sessionCount;
+        }
+    }
+
+    JsonArray sesArr = doc["sessions"].to<JsonArray>();
+    int sesCnt = batLog_.sessionCount();
+    for (int i = 0; i < sesCnt; ++i) {
+        BatterySession bs;
+        if (batLog_.getSession(i, bs)) {
+            JsonObject o = sesArr.add<JsonObject>();
+            snprintf(tBuf, sizeof(tBuf), "%02u/%02u", bs.day, bs.month);
+            o["date"]        = tBuf;
+            char st[8], en[8];
+            snprintf(st, sizeof(st), "%02u:%02u", bs.startHour, bs.startMin);
+            snprintf(en, sizeof(en), "%02u:%02u", bs.endHour, bs.endMin);
+            o["start"]       = st;
+            o["end"]         = en;
+            o["durationSec"] = bs.durationSec;
+            o["startPct"]    = bs.startPct;
+            o["endPct"]      = bs.endPct;
+            o["startMv"]     = bs.startMv;
+            o["endMv"]       = bs.endMv;
+            o["avgMaEst"]    = bs.avgMaEst;
+        }
+    }
+
+    String out;
+    serializeJson(doc, out);
+    server_.send(200, "application/json", out);
+}
+
+void WebManager::handleBatteryClear() {
+    batLog_.clearHistory();
+    server_.send(200, "application/json", "{\"ok\":true}");
 }
 
 void WebManager::handleWifiScan() {

@@ -10,6 +10,7 @@
 #include "core/ClockManager.h"
 #include "core/CalendarManager.h"
 #include "core/WallpaperManager.h"
+#include "core/BatteryLogger.h"
 #include "net/WiFiManager.h"
 #include "net/BLEManager.h"
 #include "net/HAManager.h"
@@ -25,12 +26,13 @@ SettingsManager settings;
 ClockManager     clockMgr;
 CalendarManager  calendarMgr;
 WallpaperManager wallMgr;
+BatteryLogger    batLog(power, clockMgr);
 WiFiManager      wifiMgr(settings, clockMgr);
 BLEManager       bleMgr;
 HAManager        haMgr(settings, wifiMgr);
 
 UIManager ui(display, sensors, haptic, power, settings, clockMgr, calendarMgr, wallMgr, wifiMgr, bleMgr, haMgr);
-WebManager webMgr(display, sensors, haptic, power, settings, clockMgr, wallMgr, wifiMgr, bleMgr, haMgr, ui);
+WebManager webMgr(display, sensors, haptic, power, settings, clockMgr, wallMgr, batLog, wifiMgr, bleMgr, haMgr, ui);
 
 static String cliLine;
 static bool otaStarted = false;
@@ -235,6 +237,7 @@ void setup() {
     bool okClock   = clockMgr.begin(cfg.savedYear, cfg.savedMonth, cfg.savedDay,
                                     cfg.savedHour, cfg.savedMinute, 0);
     wallMgr.begin();
+    batLog.begin();
 
     wifiMgr.begin();
     bleMgr.begin(cfg.bleEnabled);
@@ -264,6 +267,7 @@ void loop() {
     haptic.update();
     sensors.update();
     power.update();
+    batLog.update();
     wifiMgr.update();
     bleMgr.update();
     webMgr.update();

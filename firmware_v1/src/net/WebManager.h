@@ -11,6 +11,7 @@ using fs::FS;
 #include "core/SettingsManager.h"
 #include "core/ClockManager.h"
 #include "core/WallpaperManager.h"
+#include "core/BatteryLogger.h"
 #include "net/WiFiManager.h"
 #include "net/BLEManager.h"
 #include "net/HAManager.h"
@@ -25,6 +26,7 @@ public:
                SettingsManager& settings,
                ClockManager& clock,
                WallpaperManager& wallpaper,
+               BatteryLogger& batLog,
                WiFiManager& wifi,
                BLEManager& ble,
                HAManager& ha,
@@ -38,6 +40,8 @@ private:
     void registerRoutes();
     void handleRoot();
     void handleStatus();
+    void handleBattery();
+    void handleBatteryClear();
     void handleDisplay();
     void handleHaptic();
     void handleBle();
@@ -68,6 +72,7 @@ private:
     SettingsManager&  settings_;
     ClockManager&     clock_;
     WallpaperManager& wallpaper_;
+    BatteryLogger&    batLog_;
     WiFiManager&      wifi_;
     BLEManager&      ble_;
     HAManager&       ha_;
