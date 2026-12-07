@@ -6,6 +6,9 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <soc/usb_serial_jtag_reg.h>
+#if defined(CONFIG_PM_ENABLE)
+#include <esp_pm.h>
+#endif
 
 namespace {
     constexpr uint8_t MAX17048_ADDR = 0x36;
@@ -26,6 +29,15 @@ bool PowerManager::begin() {
     lastSofCheckMs_ = millis();
     usbConnected_ = (lastSofNum_ != 0);
     powerMode_ = usbConnected_ ? PowerMode::USB_MODE : PowerMode::BATTERY_MODE;
+#if defined(CONFIG_PM_ENABLE)
+    esp_pm_config_t pmCfg = {};
+    pmCfg.max_freq_mhz       = 240;
+    pmCfg.min_freq_mhz       = 80;
+    pmCfg.light_sleep_enable = false; // Stage B: PM + BLE Modem Sleep ON, Light Sleep OFF
+    esp_err_t pmErr = esp_pm_configure(&pmCfg);
+    Serial.printf("[POWER] esp_pm_configure(240/80MHz, light_sleep=false) -> %s\n",
+                  esp_err_to_name(pmErr));
+#endif
     appliedCpuMhz_ = getCpuFrequencyMhz();
     return true;
 }
@@ -86,11 +98,27 @@ void PowerManager::update() {
 void PowerManager::applyCpuFrequency(uint32_t targetMhz) {
     if (targetMhz < 80) targetMhz = 80; // Never drop below 80MHz (Wi-Fi & BLE require APB >= 80MHz)
     if (appliedCpuMhz_ == targetMhz) return;
+#if defined(CONFIG_PM_ENABLE)
+    esp_pm_config_t pmCfg = {};
+    pmCfg.max_freq_mhz       = static_cast<int>(targetMhz);
+    pmCfg.min_freq_mhz       = 80;
+    pmCfg.light_sleep_enable = false; // Stage B: Light Sleep remains OFF
+    esp_err_t err = esp_pm_configure(&pmCfg);
+    if (err == ESP_OK) {
+        appliedCpuMhz_ = targetMhz;
+        Serial.printf("[POWER] PM DFS max=%luMHz min=80MHz light_sleep=false (%s/%s)\n",
+                      static_cast<unsigned long>(appliedCpuMhz_), modeLabel(), stateLabel());
+    } else {
+        Serial.printf("[POWER] esp_pm_configure(%lu/80MHz) failed: %s\n",
+                      static_cast<unsigned long>(targetMhz), esp_err_to_name(err));
+    }
+#else
     if (setCpuFrequencyMhz(targetMhz)) {
         appliedCpuMhz_ = getCpuFrequencyMhz();
         Serial.printf("[POWER] CPU frequency set to %lu MHz (%s/%s)\n",
                       static_cast<unsigned long>(appliedCpuMhz_), modeLabel(), stateLabel());
     }
+#endif
 }
 
 void PowerManager::syncSystemState(bool screenAsleep, bool screenDimmed) {
