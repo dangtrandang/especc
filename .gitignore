@@ -2,6 +2,13 @@
 .pio/
 **/.pio/
 
+# ESP-IDF generated build artifacts (keep sdkconfig.defaults tracked)
+firmware_v1/.dummy/
+firmware_v1/managed_components/
+firmware_v1/dependencies.lock
+firmware_v1/sdkconfig.*
+!firmware_v1/sdkconfig.defaults
+
 # Local flash backup binary (kept locally, not tracked in git)
 backup/*.bin
 

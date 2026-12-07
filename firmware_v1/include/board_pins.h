@@ -2,6 +2,11 @@
 
 #include <stdint.h>
 
+// Avoid macro collision with default esp32s3 variant's `#define PIN_RGB_LED 48`
+#ifdef PIN_RGB_LED
+#undef PIN_RGB_LED
+#endif
+
 // Verified hardware pinout for TENSTAR ROBOT TS-ESP32-S3 (tested on real board)
 namespace BoardPins {
     // Onboard ST7789 240x135 SPI Display
