@@ -288,6 +288,28 @@ void WebManager::handleBattery() {
         }
     }
 
+    JsonArray slpArr = doc["sleepLogs"].to<JsonArray>();
+    int slpCnt = batLog_.sleepRecordCount();
+    for (int i = 0; i < slpCnt; ++i) {
+        SleepDrainRecord sr;
+        if (batLog_.getSleepRecord(i, sr)) {
+            JsonObject o = slpArr.add<JsonObject>();
+            snprintf(tBuf, sizeof(tBuf), "%02u/%02u", sr.day, sr.month);
+            o["date"]        = tBuf;
+            char st[8], en[8];
+            snprintf(st, sizeof(st), "%02u:%02u", sr.startHour, sr.startMin);
+            snprintf(en, sizeof(en), "%02u:%02u", sr.endHour, sr.endMin);
+            o["start"]       = st;
+            o["end"]         = en;
+            o["durationSec"] = sr.durationSec;
+            o["startPct"]    = sr.startPct;
+            o["endPct"]      = sr.endPct;
+            o["startMv"]     = sr.startMv;
+            o["endMv"]       = sr.endMv;
+            o["mvPerHour"]   = sr.mvPerHour;
+        }
+    }
+
     String out;
     serializeJson(doc, out);
     server_.send(200, "application/json", out);

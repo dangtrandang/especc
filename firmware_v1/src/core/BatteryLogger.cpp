@@ -4,9 +4,11 @@
 #include <string.h>
 
 namespace {
-    constexpr const char* NVS_NS      = "bat_log";
-    constexpr const char* KEY_BLOB    = "stats_v1";
-    constexpr uint32_t    BLOB_MAGIC  = 0x42415431; // 'BAT1'
+    constexpr const char* NVS_NS          = "bat_log";
+    constexpr const char* KEY_BLOB        = "stats_v1";
+    constexpr uint32_t    BLOB_MAGIC      = 0x42415431; // 'BAT1'
+    constexpr const char* KEY_SLEEP_BLOB  = "sleep_v1";
+    constexpr uint32_t    SLEEP_MAGIC     = 0x534C5031; // 'SLP1'
 
     struct NvsBatteryBlob {
         uint32_t         magic;
@@ -15,6 +17,13 @@ namespace {
         uint16_t         reserved;
         BatterySession   sessions[BatteryLogger::MAX_SESSIONS];
         DailyBatteryStat days[BatteryLogger::MAX_DAYS];
+    };
+
+    struct NvsSleepBlob {
+        uint32_t         magic;
+        uint8_t          count;
+        uint8_t          reserved[3];
+        SleepDrainRecord records[BatteryLogger::MAX_SLEEP_RECORDS];
     };
 
     uint16_t voltageToMv(float v) {
@@ -28,6 +37,7 @@ BatteryLogger::BatteryLogger(PowerManager& power, ClockManager& clock)
 
 void BatteryLogger::begin() {
     loadFromNvs();
+    loadSleepFromNvs();
 
     PowerStatus ps = power_.readStatus();
     DateTime dt = clock_.now();
@@ -84,14 +94,101 @@ void BatteryLogger::saveToNvs() {
     free(blob);
 }
 
+void BatteryLogger::loadSleepFromNvs() {
+    Preferences prefs;
+    if (!prefs.begin(NVS_NS, true)) return;
+    size_t len = prefs.getBytesLength(KEY_SLEEP_BLOB);
+    if (len == sizeof(NvsSleepBlob)) {
+        NvsSleepBlob* blob = static_cast<NvsSleepBlob*>(malloc(sizeof(NvsSleepBlob)));
+        if (blob) {
+            if (prefs.getBytes(KEY_SLEEP_BLOB, blob, sizeof(NvsSleepBlob)) == sizeof(NvsSleepBlob) &&
+                blob->magic == SLEEP_MAGIC &&
+                blob->count <= MAX_SLEEP_RECORDS) {
+                sleepRecordCount_ = blob->count;
+                memcpy(sleepRecords_, blob->records, sizeof(sleepRecords_));
+                Serial.printf("[BATLOG] Loaded %d sleep drain records from NVS.\n", sleepRecordCount_);
+            }
+            free(blob);
+        }
+    }
+    prefs.end();
+}
+
+void BatteryLogger::saveSleepToNvs() {
+    NvsSleepBlob* blob = static_cast<NvsSleepBlob*>(calloc(1, sizeof(NvsSleepBlob)));
+    if (!blob) return;
+    blob->magic = SLEEP_MAGIC;
+    blob->count = static_cast<uint8_t>(sleepRecordCount_);
+    memcpy(blob->records, sleepRecords_, sizeof(sleepRecords_));
+
+    Preferences prefs;
+    if (prefs.begin(NVS_NS, false)) {
+        prefs.putBytes(KEY_SLEEP_BLOB, blob, sizeof(NvsSleepBlob));
+        prefs.end();
+    }
+    free(blob);
+}
+
+void BatteryLogger::finalizeSleepWindow() {
+    if (sleepTracking_ && sleepHasLast_ && sleepLastMs_ > sleepStartMs_) {
+        uint32_t durSec = (sleepLastMs_ - sleepStartMs_) / 1000UL;
+        if (durSec >= MIN_SLEEP_LOG_SEC) {
+            int moveCnt = (sleepRecordCount_ < MAX_SLEEP_RECORDS)
+                              ? sleepRecordCount_
+                              : (MAX_SLEEP_RECORDS - 1);
+            if (moveCnt > 0) {
+                memmove(&sleepRecords_[1], &sleepRecords_[0],
+                        static_cast<size_t>(moveCnt) * sizeof(SleepDrainRecord));
+            }
+            if (sleepRecordCount_ < MAX_SLEEP_RECORDS) sleepRecordCount_++;
+
+            int32_t deltaMv = static_cast<int32_t>(sleepStartMv_) - static_cast<int32_t>(sleepLastMv_);
+            int16_t mvPerH = 0;
+            if (deltaMv > 0) {
+                float rate = (static_cast<float>(deltaMv) * 3600.0f) / static_cast<float>(durSec);
+                if (rate > 9999.0f) rate = 9999.0f;
+                mvPerH = static_cast<int16_t>(rate + 0.5f);
+            }
+
+            SleepDrainRecord& r = sleepRecords_[0];
+            r.year        = sleepStartDt_.year;
+            r.month       = sleepStartDt_.month;
+            r.day         = sleepStartDt_.day;
+            r.startHour   = sleepStartDt_.hour;
+            r.startMin    = sleepStartDt_.minute;
+            r.endHour     = sleepLastDt_.hour;
+            r.endMin      = sleepLastDt_.minute;
+            r.durationSec = durSec;
+            r.startPct    = sleepStartPct_;
+            r.endPct      = sleepLastPct_;
+            r.startMv     = sleepStartMv_;
+            r.endMv       = sleepLastMv_;
+            r.mvPerHour   = mvPerH;
+
+            saveSleepToNvs();
+            Serial.printf("[BATLOG] Sleep drain saved: %lus, %d%%->%d%%, %u->%umV (%d mV/h)\n",
+                          static_cast<unsigned long>(r.durationSec),
+                          r.startPct, r.endPct,
+                          static_cast<unsigned>(r.startMv), static_cast<unsigned>(r.endMv),
+                          static_cast<int>(r.mvPerHour));
+        }
+    }
+    sleepEnteredMs_ = 0;
+    sleepTracking_  = false;
+    sleepHasLast_   = false;
+}
+
 void BatteryLogger::clearHistory() {
     sessionCount_ = 0;
     dayCount_ = 0;
     memset(sessions_, 0, sizeof(sessions_));
     memset(days_, 0, sizeof(days_));
+    sleepRecordCount_ = 0;
+    memset(sleepRecords_, 0, sizeof(sleepRecords_));
     sampleHead_ = 0;
     sampleCount_ = 0;
     saveToNvs();
+    saveSleepToNvs();
 
     PowerStatus ps = power_.readStatus();
     DateTime dt = clock_.now();
@@ -257,8 +354,19 @@ void BatteryLogger::update() {
                           (power_.systemState() == SystemPowerState::SCREEN_OFF) &&
                           !power_.allowRemoteServices();
     bool modeChanged = (power_.isBatteryMode() != inBatteryMode_);
-    bool forceRefresh = modeChanged || (wasScreenOffBat_ && !isScreenOffBat);
+    bool wokeFromScreenOffBat = wasScreenOffBat_ && !isScreenOffBat;
+    bool enteredScreenOffBat  = !wasScreenOffBat_ && isScreenOffBat;
+    bool forceRefresh = modeChanged || wokeFromScreenOffBat;
     wasScreenOffBat_ = isScreenOffBat;
+
+    // Freeze & save screen-off sleep drain BEFORE any awake/Wi-Fi/USB voltage reading
+    if (wokeFromScreenOffBat) {
+        finalizeSleepWindow();
+    } else if (enteredScreenOffBat) {
+        sleepEnteredMs_ = now;
+        sleepTracking_  = false;
+        sleepHasLast_   = false;
+    }
 
     uint32_t tickIntervalMs = isScreenOffBat ? 30000UL : 2000UL;
     if (!forceRefresh && (now - lastTickMs_) < tickIntervalMs) return;
@@ -267,6 +375,33 @@ void BatteryLogger::update() {
     bool curBat = power_.isBatteryMode();
     PowerStatus ps = power_.readStatus();
     DateTime dt = clock_.now();
+
+    // Update screen-off sleep drain window (after 3-min settle, while still asleep on battery)
+    if (isScreenOffBat && ps.hasBatteryMonitor) {
+        if (sleepEnteredMs_ == 0) {
+            sleepEnteredMs_ = now;
+        } else if ((now - sleepEnteredMs_) >= SLEEP_SETTLE_MS) {
+            uint16_t mv = voltageToMv(ps.batteryVoltage);
+            if (!sleepTracking_) {
+                sleepTracking_ = true;
+                sleepHasLast_  = true;
+                sleepStartMs_  = now;
+                sleepStartDt_  = dt;
+                sleepStartPct_ = ps.batteryPercent;
+                sleepStartMv_  = mv;
+                sleepLastMs_   = now;
+                sleepLastDt_   = dt;
+                sleepLastPct_  = ps.batteryPercent;
+                sleepLastMv_   = mv;
+            } else {
+                sleepLastMs_  = now;
+                sleepLastDt_  = dt;
+                sleepLastPct_ = ps.batteryPercent;
+                sleepLastMv_  = mv;
+                sleepHasLast_ = true;
+            }
+        }
+    }
 
     if (curBat != inBatteryMode_) {
         inBatteryMode_ = curBat;
@@ -298,6 +433,7 @@ void BatteryLogger::update() {
 }
 
 void BatteryLogger::prepareForDeepSleep() {
+    finalizeSleepWindow();
     if (!sessionActive_) return;
     // Flush active battery session to NVS using preserved on-battery SOC/mV
     PowerStatus ps = power_.readStatus();
@@ -347,5 +483,11 @@ bool BatteryLogger::getSample(int index, BatterySample& out) const {
     int oldest = (sampleHead_ - sampleCount_ + MAX_SAMPLES) % MAX_SAMPLES;
     int pos = (oldest + index) % MAX_SAMPLES;
     out = samples_[pos];
+    return true;
+}
+
+bool BatteryLogger::getSleepRecord(int index, SleepDrainRecord& out) const {
+    if (index < 0 || index >= sleepRecordCount_) return false;
+    out = sleepRecords_[index];
     return true;
 }

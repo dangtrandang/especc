@@ -387,6 +387,12 @@ input[type=range]{width:100%;accent-color:var(--ac);cursor:pointer}
       </div>
     </div>
 
+    <!-- SCREEN-OFF SLEEP DRAIN LOG -->
+    <div class="card" style="margin-bottom:14px">
+      <div class="card-h"><div><div class="card-t">Nhật ký ngủ tắt màn (Screen-Off Sleep Log)</div><div class="card-s">Đo riêng lúc tắt màn trên pin (bỏ 3p đầu, khóa số trước khi đánh thức — không nhiễu Wi-Fi/Web, 8 phiên gần nhất)</div></div></div>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Ngày</th><th>Giờ ngủ</th><th>Thời gian</th><th>Pin (%)</th><th>Điện áp (V)</th><th>Sụt áp</th></tr></thead><tbody id="bSleep"><tr><td colspan="6" class="mut">Chưa có phiên ngủ tắt màn (cần tắt màn trên pin ≥ 6 phút)</td></tr></tbody></table></div>
+    </div>
+
     <!-- RUNTIME HISTORY TABLES -->
     <div class="grid2">
       <div class="card">
@@ -640,6 +646,8 @@ async function loadBattery(showToast){
     }).join(''):'<tr><td colspan="5" class="mut">Chưa có dữ liệu thống kê theo ngày</td></tr>';
     const sess=d.sessions||[];
     g('bSess').innerHTML=sess.length?sess.map(s=>`<tr><td>${esc(s.date)}</td><td>${esc(s.start)}→${esc(s.end)}</td><td><b>${fmtDur(s.durationSec)}</b></td><td>${s.startPct}%→${s.endPct}%</td><td>${s.avgMaEst>0?('~'+s.avgMaEst+'mA'):'--'}</td></tr>`).join(''):'<tr><td colspan="5" class="mut">Chưa có phiên chạy pin nào được lưu</td></tr>';
+    const slp=d.sleepLogs||[];
+    g('bSleep').innerHTML=slp.length?slp.map(x=>`<tr><td>${esc(x.date)}</td><td>${esc(x.start)}→${esc(x.end)}</td><td><b>${fmtDur(x.durationSec)}</b></td><td>${x.startPct}%→${x.endPct}%</td><td>${(x.startMv/1000).toFixed(2)}V→${(x.endMv/1000).toFixed(2)}V</td><td><b>${x.mvPerHour} mV/h</b></td></tr>`).join(''):'<tr><td colspan="6" class="mut">Chưa có phiên ngủ tắt màn (cần tắt màn trên pin ≥ 6 phút)</td></tr>';
     if(showToast) toast('Đã cập nhật thống kê pin','ok');
   }catch(e){
     if(showToast) toast('Lỗi tải thống kê pin','err');

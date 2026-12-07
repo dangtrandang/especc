@@ -748,8 +748,11 @@ void UIManager::handleClockSetInput(InputEvent ev) {
 }
 
 void UIManager::handleBatteryInfoInput(InputEvent ev) {
-    if (ev == InputEvent::ROTATE_RIGHT || ev == InputEvent::ROTATE_LEFT) {
-        sysPowerPage_ = (sysPowerPage_ == 0) ? 1 : 0;
+    if (ev == InputEvent::ROTATE_RIGHT) {
+        sysPowerPage_ = static_cast<uint8_t>((sysPowerPage_ + 1) % 3);
+        haptic_.click();
+    } else if (ev == InputEvent::ROTATE_LEFT) {
+        sysPowerPage_ = static_cast<uint8_t>((sysPowerPage_ + 2) % 3);
         haptic_.click();
     } else if (ev == InputEvent::PRESS || ev == InputEvent::LONG_PRESS) {
         screen_ = ScreenId::MENU;
@@ -1686,11 +1689,17 @@ void UIManager::drawBatteryInfo(TFT_eSprite& s) {
     useFont(s, FontSlot::VN16);
     s.setTextDatum(ML_DATUM);
     s.setTextColor(COL_ACCENT, COL_BAR_BG, false);
-    s.drawString(sysPowerPage_ == 0 ? "Pin & Thời lượng" : "CPU & Hệ thống", 8, 12);
+    const char* pageTitle = (sysPowerPage_ == 0) ? "Pin & Thời lượng"
+                          : (sysPowerPage_ == 1) ? "Ngủ tắt màn"
+                                                 : "CPU & Hệ thống";
+    const char* pageIdx   = (sysPowerPage_ == 0) ? "1/3 · Xoay"
+                          : (sysPowerPage_ == 1) ? "2/3 · Xoay"
+                                                 : "3/3 · Xoay";
+    s.drawString(pageTitle, 8, 12);
     useFont(s, FontSlot::VN14);
     s.setTextDatum(MR_DATUM);
     s.setTextColor(COL_MUTED, COL_BAR_BG, false);
-    s.drawString(sysPowerPage_ == 0 ? "1/2 · Xoay" : "2/2 · Xoay", DisplayDriver::WIDTH - 6, 12);
+    s.drawString(pageIdx, DisplayDriver::WIDTH - 6, 12);
 
     char buf[64];
 
@@ -1782,8 +1791,61 @@ void UIManager::drawBatteryInfo(TFT_eSprite& s) {
         }
         s.setTextColor(COL_MUTED, COL_CARD_BG, false);
         s.drawString(buf, 12, 119);
+    } else if (sysPowerPage_ == 1) {
+        // Page 2/3: Screen-Off Sleep Log (frozen pre-wake metrics, no fake mA)
+        SleepDrainRecord rec;
+        int slpCnt = batLog_.sleepRecordCount();
+
+        s.fillRoundRect(6, 26, DisplayDriver::WIDTH - 12, 60, 6, COL_CARD_BG);
+        s.setTextDatum(ML_DATUM);
+        if (slpCnt > 0 && batLog_.getSleepRecord(0, rec)) {
+            uint32_t sh = rec.durationSec / 3600UL;
+            uint32_t sm = (rec.durationSec % 3600UL) / 60UL;
+            if (sh > 0) {
+                snprintf(buf, sizeof(buf), "Ngủ: %lug %lup (%02u:%02u→%02u:%02u)",
+                         static_cast<unsigned long>(sh), static_cast<unsigned long>(sm),
+                         rec.startHour, rec.startMin, rec.endHour, rec.endMin);
+            } else {
+                snprintf(buf, sizeof(buf), "Ngủ: %lup (%02u:%02u→%02u:%02u)",
+                         static_cast<unsigned long>(sm),
+                         rec.startHour, rec.startMin, rec.endHour, rec.endMin);
+            }
+            s.setTextColor(TFT_WHITE, COL_CARD_BG, false);
+            s.drawString(buf, 12, 39);
+
+            int dPct = static_cast<int>(rec.startPct) - static_cast<int>(rec.endPct);
+            snprintf(buf, sizeof(buf), "Pin: %d%% → %d%% (%s%d%%)",
+                     rec.startPct, rec.endPct, dPct > 0 ? "-" : "", dPct > 0 ? dPct : 0);
+            s.setTextColor(COL_GREEN_SOFT, COL_CARD_BG, false);
+            s.drawString(buf, 12, 56);
+
+            snprintf(buf, sizeof(buf), "Áp: %.2fV → %.2fV",
+                     rec.startMv / 1000.0f, rec.endMv / 1000.0f);
+            s.setTextColor(TFT_CYAN, COL_CARD_BG, false);
+            s.drawString(buf, 12, 73);
+        } else {
+            s.setTextColor(TFT_WHITE, COL_CARD_BG, false);
+            s.drawString("Chưa có phiên ngủ tắt màn", 12, 46);
+            s.setTextColor(COL_MUTED, COL_CARD_BG, false);
+            s.drawString("Tắt màn trên pin ≥6p để ghi", 12, 66);
+        }
+
+        s.fillRoundRect(6, 90, DisplayDriver::WIDTH - 12, 40, 6, COL_CARD_BG);
+        s.setTextDatum(ML_DATUM);
+        if (slpCnt > 0 && batLog_.getSleepRecord(0, rec)) {
+            snprintf(buf, sizeof(buf), "Mức sụt áp: %d mV/h", static_cast<int>(rec.mvPerHour));
+            s.setTextColor(TFT_YELLOW, COL_CARD_BG, false);
+            s.drawString(buf, 12, 102);
+        } else {
+            s.setTextColor(COL_MUTED, COL_CARD_BG, false);
+            s.drawString("Mức sụt áp: -- mV/h", 12, 102);
+        }
+        snprintf(buf, sizeof(buf), "Đã lưu: %d phiên ngủ · LS:%s",
+                 slpCnt, power_.isLightSleepConfigured() ? "ON" : "OFF");
+        s.setTextColor(COL_MUTED, COL_CARD_BG, false);
+        s.drawString(buf, 12, 119);
     } else {
-        // Page 2/2: CPU Frequency, Core 0 / Core 1 Load Bars, Heap & Power Profile
+        // Page 3/3: CPU Frequency, Core 0 / Core 1 Load Bars, Heap & Power Profile
         s.fillRoundRect(6, 26, DisplayDriver::WIDTH - 12, 54, 6, COL_CARD_BG);
         s.setTextDatum(ML_DATUM);
         snprintf(buf, sizeof(buf), "CPU: %luMHz (%s) · %s",
