@@ -1,6 +1,9 @@
 #pragma once
 
 #include <Arduino.h>
+#if defined(CONFIG_PM_ENABLE)
+#include <esp_pm.h>
+#endif
 
 enum class PowerMode : uint8_t {
     USB_MODE = 0,
@@ -31,6 +34,9 @@ public:
     bool begin();
     void update();
     void syncSystemState(bool screenAsleep, bool screenDimmed);
+    void setLightSleepAllowed(bool allowed);
+    bool isLightSleepConfigured() const { return lightSleepConfigured_; }
+    bool isLightSleepAllowed() const { return lightSleepConfigured_ && lightSleepAllowed_; }
 
     PowerStatus readStatus() const;
     void formatShort(char* buf, size_t len) const;
@@ -95,4 +101,12 @@ private:
     bool             cpuLoadPaused_    = false;
     int8_t           cpuLoad0_         = -1;
     int8_t           cpuLoad1_         = -1;
+
+    // ESP-IDF Automatic Light Sleep lock management (Stage C)
+    bool             lightSleepConfigured_ = false;
+    bool             lightSleepAllowed_    = false;
+#if defined(CONFIG_PM_ENABLE)
+    esp_pm_lock_handle_t noLightSleepLock_ = nullptr;
+    bool                 noLightSleepHeld_ = false;
+#endif
 };

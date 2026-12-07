@@ -30,13 +30,24 @@ bool PowerManager::begin() {
     usbConnected_ = (lastSofNum_ != 0);
     powerMode_ = usbConnected_ ? PowerMode::USB_MODE : PowerMode::BATTERY_MODE;
 #if defined(CONFIG_PM_ENABLE)
+    esp_err_t lockErr = esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "app_no_ls", &noLightSleepLock_);
+    if (lockErr == ESP_OK && noLightSleepLock_ != nullptr) {
+        esp_pm_lock_acquire(noLightSleepLock_);
+        noLightSleepHeld_ = true;
+    } else {
+        Serial.printf("[POWER] esp_pm_lock_create(NO_LIGHT_SLEEP) failed: %s\n", esp_err_to_name(lockErr));
+    }
+
     esp_pm_config_t pmCfg = {};
     pmCfg.max_freq_mhz       = 240;
     pmCfg.min_freq_mhz       = 80;
-    pmCfg.light_sleep_enable = false; // Stage B: PM + BLE Modem Sleep ON, Light Sleep OFF
+    pmCfg.light_sleep_enable = (noLightSleepLock_ != nullptr); // Stage C: enable Auto Light Sleep only if lock exists
     esp_err_t pmErr = esp_pm_configure(&pmCfg);
-    Serial.printf("[POWER] esp_pm_configure(240/80MHz, light_sleep=false) -> %s\n",
-                  esp_err_to_name(pmErr));
+    lightSleepConfigured_ = (pmErr == ESP_OK && pmCfg.light_sleep_enable);
+    Serial.printf("[POWER] esp_pm_configure(240/80MHz, light_sleep=%s) -> %s (lock=%s)\n",
+                  pmCfg.light_sleep_enable ? "true" : "false",
+                  esp_err_to_name(pmErr),
+                  noLightSleepHeld_ ? "HELD" : "NONE");
 #endif
     appliedCpuMhz_ = getCpuFrequencyMhz();
     return true;
@@ -102,12 +113,14 @@ void PowerManager::applyCpuFrequency(uint32_t targetMhz) {
     esp_pm_config_t pmCfg = {};
     pmCfg.max_freq_mhz       = static_cast<int>(targetMhz);
     pmCfg.min_freq_mhz       = 80;
-    pmCfg.light_sleep_enable = false; // Stage B: Light Sleep remains OFF
+    pmCfg.light_sleep_enable = lightSleepConfigured_; // Gated by noLightSleepLock_
     esp_err_t err = esp_pm_configure(&pmCfg);
     if (err == ESP_OK) {
         appliedCpuMhz_ = targetMhz;
-        Serial.printf("[POWER] PM DFS max=%luMHz min=80MHz light_sleep=false (%s/%s)\n",
-                      static_cast<unsigned long>(appliedCpuMhz_), modeLabel(), stateLabel());
+        Serial.printf("[POWER] PM DFS max=%luMHz min=80MHz light_sleep=%s (%s/%s)\n",
+                      static_cast<unsigned long>(appliedCpuMhz_),
+                      pmCfg.light_sleep_enable ? "true" : "false",
+                      modeLabel(), stateLabel());
     } else {
         Serial.printf("[POWER] esp_pm_configure(%lu/80MHz) failed: %s\n",
                       static_cast<unsigned long>(targetMhz), esp_err_to_name(err));
@@ -117,6 +130,27 @@ void PowerManager::applyCpuFrequency(uint32_t targetMhz) {
         appliedCpuMhz_ = getCpuFrequencyMhz();
         Serial.printf("[POWER] CPU frequency set to %lu MHz (%s/%s)\n",
                       static_cast<unsigned long>(appliedCpuMhz_), modeLabel(), stateLabel());
+    }
+#endif
+}
+
+void PowerManager::setLightSleepAllowed(bool allowed) {
+    if (allowed == lightSleepAllowed_) return;
+    lightSleepAllowed_ = allowed;
+#if defined(CONFIG_PM_ENABLE)
+    if (!lightSleepConfigured_ || noLightSleepLock_ == nullptr) return;
+    if (allowed) {
+        if (noLightSleepHeld_) {
+            esp_pm_lock_release(noLightSleepLock_);
+            noLightSleepHeld_ = false;
+            Serial.println("[POWER] Automatic Light Sleep ALLOWED (NO_LIGHT_SLEEP lock released)");
+        }
+    } else {
+        if (!noLightSleepHeld_) {
+            esp_pm_lock_acquire(noLightSleepLock_);
+            noLightSleepHeld_ = true;
+            Serial.println("[POWER] Automatic Light Sleep BLOCKED (NO_LIGHT_SLEEP lock acquired)");
+        }
     }
 #endif
 }

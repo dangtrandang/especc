@@ -135,7 +135,7 @@ void WebManager::handleStatus() {
     doc["power"]["state"]            = power_.stateLabel();
     doc["power"]["cpuMhz"]           = power_.currentCpuMhz();
     doc["power"]["cpuProfile"]       = power_.cpuProfileLabel();
-    doc["power"]["lightSleep"]       = false;
+    doc["power"]["lightSleep"]       = power_.isLightSleepConfigured();
     doc["power"]["deepSleep"]        = false;
     doc["power"]["wifiSleep"]          = wifi_.powerSaveLabel();
     doc["power"]["wifiNapSec"]         = cfg.wifiNapTimeoutSec;

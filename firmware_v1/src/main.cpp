@@ -225,7 +225,7 @@ static void handleCliCommand(String cmd) {
     } else if (cmd.equalsIgnoreCase("power status")) {
         char pwrBuf[24];
         power.formatShort(pwrBuf, sizeof(pwrBuf));
-        Serial.printf("[POWER] Mode=%s State=%s CPU=%luMHz Bat=(%s) Web/OTA=%s(rem=%lus) BMP=%s QMI=%s BLE=%s\n",
+        Serial.printf("[POWER] Mode=%s State=%s CPU=%luMHz Bat=(%s) Web/OTA=%s(rem=%lus) BMP=%s QMI=%s BLE=%s LS=%s\n",
                       power.modeLabel(), power.stateLabel(),
                       static_cast<unsigned long>(power.currentCpuMhz()),
                       pwrBuf,
@@ -233,7 +233,8 @@ static void handleCliCommand(String cmd) {
                       static_cast<unsigned long>(power.remoteTempRemainingSec()),
                       sensors.isBmpActive() ? "ON" : "SLEEP",
                       sensors.isQmiActive() ? "ON" : "SLEEP",
-                      bleMgr.stateShort());
+                      bleMgr.stateShort(),
+                      power.isLightSleepAllowed() ? "ALLOW" : (power.isLightSleepConfigured() ? "LOCK" : "OFF"));
     } else if (cmd.equalsIgnoreCase("power off")) {
         executePowerOffDeepSleep(PowerOffReason::SERIAL_CLI);
     } else if (cmd.equalsIgnoreCase("web temp")) {
@@ -385,6 +386,17 @@ void loop() {
     wifiMgr.setPowerSave(power.isBatteryMode(), display.isAsleep());
     bool netBusy = power.allowRemoteServices() || haMgr.isBusy();
     wifiMgr.updateNapPolicy(power.isBatteryMode(), display.isAsleep(), netBusy);
+    bool allowLightSleep = power.isBatteryMode() &&
+                           display.isAsleep() &&
+                           !power.allowRemoteServices() &&
+                           !webMgr.isRunning() &&
+                           !haMgr.isBusy() &&
+                           !haptic.isActive() &&
+                           !sensors.isBmpActive() &&
+                           !sensors.isQmiActive() &&
+                           !wifiMgr.isWakingFromNap() &&
+                           (wifiMgr.state() != WiFiState::CONNECTING);
+    power.setLightSleepAllowed(allowLightSleep);
     static bool prevWifiConnected = false;
     bool curWifiConnected = wifiMgr.isConnected();
     if (curWifiConnected && !prevWifiConnected) {
