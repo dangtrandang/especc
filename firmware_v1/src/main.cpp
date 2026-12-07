@@ -373,6 +373,10 @@ void loop() {
         ui.forceRedraw();
     }
 
+    input.handleLightSleepWake();
+    if (input.consumeLightSleepEncoderWake() && display.isAsleep()) {
+        ui.handleInput(InputEvent::ROTATE_RIGHT);
+    }
     InputEvent ev = input.poll();
     if (ev != InputEvent::NONE) {
         ui.handleInput(ev);
@@ -395,7 +399,13 @@ void loop() {
                            !sensors.isBmpActive() &&
                            !sensors.isQmiActive() &&
                            !wifiMgr.isWakingFromNap() &&
-                           (wifiMgr.state() != WiFiState::CONNECTING);
+                           (wifiMgr.state() != WiFiState::CONNECTING) &&
+                           input.isIdleForLightSleep();
+    if (allowLightSleep) {
+        input.armLightSleepWakeup();
+    } else {
+        input.disarmLightSleepWakeup();
+    }
     power.setLightSleepAllowed(allowLightSleep);
     static bool prevWifiConnected = false;
     bool curWifiConnected = wifiMgr.isConnected();
