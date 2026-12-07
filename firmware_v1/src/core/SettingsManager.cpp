@@ -57,7 +57,13 @@ bool SettingsManager::begin() {
     if (settings_.hapticDurationMs < 20) settings_.hapticDurationMs = 20;
     if (settings_.hapticDurationMs > 120) settings_.hapticDurationMs = 120;
     if (settings_.wifiNapTimeoutSec > 3600) settings_.wifiNapTimeoutSec = 120;
-    if (settings_.autoDeepSleepHours != 0 && settings_.autoDeepSleepHours != 3 && settings_.autoDeepSleepHours != 6) {
+    if (settings_.autoDeepSleepHours == 3) {
+        settings_.autoDeepSleepHours = 2; // Seamless migration from legacy 3h -> 2h
+    }
+    if (settings_.autoDeepSleepHours != 0 &&
+        settings_.autoDeepSleepHours != 1 &&
+        settings_.autoDeepSleepHours != 2 &&
+        settings_.autoDeepSleepHours != 6) {
         settings_.autoDeepSleepHours = 0;
     }
     if (settings_.batteryCapacityMah < 100 || settings_.batteryCapacityMah > 5000) {

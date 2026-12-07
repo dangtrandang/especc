@@ -14,7 +14,7 @@ struct AppSettings {
     bool     wifiEnabled      = false;
     bool     bleEnabled       = false;
     uint16_t wifiNapTimeoutSec  = 120; // 0=OFF, 60, 120, 300 seconds (Battery + Screen Off)
-    uint8_t  autoDeepSleepHours = 0;   // 0=OFF, 3, 6 hours (Battery + Screen Off idle)
+    uint8_t  autoDeepSleepHours = 0;   // 0=OFF, 1, 2, 6 hours (Battery + Screen Off idle)
     uint16_t batteryCapacityMah = 450; // 100..5000 mAh (user-configured battery capacity)
 
     // Wi-Fi credentials stored in NVS

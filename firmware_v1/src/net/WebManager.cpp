@@ -606,7 +606,7 @@ void WebManager::handleSystem() {
 
     if (doc["autoDeepSleepHours"].is<int>()) {
         int h = doc["autoDeepSleepHours"].as<int>();
-        if (h == 0 || h == 3 || h == 6) {
+        if (h == 0 || h == 1 || h == 2 || h == 6) {
             cfg.autoDeepSleepHours = static_cast<uint8_t>(h);
             saveNeeded = true;
             handled = true;

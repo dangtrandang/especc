@@ -658,12 +658,13 @@ void UIManager::handleSettingsInput(InputEvent ev) {
                 ble_.setEnabled(cfg.bleEnabled);
                 break;
             case 12: {
-                static constexpr uint8_t kAutoDeepHrs[] = {0, 3, 6};
+                static constexpr uint8_t kAutoDeepHrs[] = {0, 1, 2, 6};
+                constexpr int kCount = 4;
                 int idx = 0;
-                for (int i = 0; i < 3; ++i) {
+                for (int i = 0; i < kCount; ++i) {
                     if (cfg.autoDeepSleepHours == kAutoDeepHrs[i]) idx = i;
                 }
-                idx = (idx + dir + 3) % 3;
+                idx = (idx + dir + kCount) % kCount;
                 cfg.autoDeepSleepHours = kAutoDeepHrs[idx];
                 break;
             }

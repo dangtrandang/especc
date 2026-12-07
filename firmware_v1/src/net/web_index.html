@@ -375,7 +375,7 @@ input[type=range]{width:100%;accent-color:var(--ac);cursor:pointer}
         <span class="pill ok">Điều khiển trực tiếp</span>
       </div>
       <div class="grid3">
-        <div class="field"><label>Tự tắt sâu (Auto Deep Sleep)</label><select id="spAutoDeep" onchange="post('/api/system',{autoDeepSleepHours:+this.value},'Đã lưu Tự tắt sâu')"><option value="0">Tắt</option><option value="3">3 giờ</option><option value="6">6 giờ</option></select></div>
+        <div class="field"><label>Tự tắt sâu (Auto Deep Sleep)</label><select id="spAutoDeep" onchange="post('/api/system',{autoDeepSleepHours:+this.value},'Đã lưu Tự tắt sâu')"><option value="0">Tắt</option><option value="1">1 giờ</option><option value="2">2 giờ</option><option value="6">6 giờ</option></select></div>
         <div class="field"><label>Ngủ Wi-Fi khi tắt màn hình (Wi-Fi Nap)</label><select id="spWifiNap" onchange="post('/api/system',{wifiNapSec:+this.value},'Đã lưu Wi-Fi Nap')"><option value="0">Tắt</option><option value="60">60 giây</option><option value="120">120 giây</option><option value="300">300 giây</option></select></div>
         <div class="field"><label>Dung lượng pin (100–5000 mAh)</label><div style="display:flex;gap:6px"><input id="spBatMah" type="number" min="100" max="5000" step="10" placeholder="600"><button class="btn sm pri" onclick="saveBatMah()">Lưu</button></div></div>
       </div>
