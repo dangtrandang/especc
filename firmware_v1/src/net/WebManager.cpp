@@ -138,9 +138,10 @@ void WebManager::handleStatus() {
     doc["power"]["lightSleep"]       = power_.isLightSleepConfigured();
     doc["power"]["deepSleep"]        = false;
     doc["power"]["wifiSleep"]          = wifi_.powerSaveLabel();
-    doc["power"]["wifiNapSec"]         = cfg.wifiNapTimeoutSec;
-    doc["power"]["autoDeepSleepHours"] = cfg.autoDeepSleepHours;
-    doc["power"]["batteryCapacityMah"] = cfg.batteryCapacityMah;
+    doc["power"]["wifiNapSec"]            = cfg.wifiNapTimeoutSec;
+    doc["power"]["autoDeepSleepMinutes"]  = cfg.autoDeepSleepMinutes;
+    doc["power"]["autoDeepSleepHours"]    = cfg.autoDeepSleepMinutes / 60U;
+    doc["power"]["batteryCapacityMah"]    = cfg.batteryCapacityMah;
     doc["power"]["hasCurrentSensor"] = false;
     doc["power"]["webTempSec"]       = power_.remoteTempRemainingSec();
 
@@ -604,10 +605,17 @@ void WebManager::handleSystem() {
     bool saveNeeded = false;
     AppSettings& cfg = settings_.get();
 
-    if (doc["autoDeepSleepHours"].is<int>()) {
+    if (doc["autoDeepSleepMinutes"].is<int>()) {
+        int m = doc["autoDeepSleepMinutes"].as<int>();
+        if (m == 0 || m == 30 || m == 60 || m == 120 || m == 360) {
+            cfg.autoDeepSleepMinutes = static_cast<uint16_t>(m);
+            saveNeeded = true;
+            handled = true;
+        }
+    } else if (doc["autoDeepSleepHours"].is<int>()) {
         int h = doc["autoDeepSleepHours"].as<int>();
         if (h == 0 || h == 1 || h == 2 || h == 6) {
-            cfg.autoDeepSleepHours = static_cast<uint8_t>(h);
+            cfg.autoDeepSleepMinutes = static_cast<uint16_t>(h * 60);
             saveNeeded = true;
             handled = true;
         }

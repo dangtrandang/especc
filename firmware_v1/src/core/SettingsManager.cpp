@@ -27,9 +27,15 @@ bool SettingsManager::begin() {
     settings_.clock24h         = prefs.getBool("clk24", true);
     settings_.wifiEnabled       = prefs.getBool("wifi_en", false);
     settings_.bleEnabled        = prefs.getBool("ble_en", false);
-    settings_.wifiNapTimeoutSec  = prefs.getUShort("w_nap", 120);
-    settings_.autoDeepSleepHours = prefs.getUChar("ads_hr", 0);
-    settings_.batteryCapacityMah = prefs.getUShort("bat_mah", 450);
+    settings_.wifiNapTimeoutSec    = prefs.getUShort("w_nap", 120);
+    if (prefs.isKey("ads_min")) {
+        settings_.autoDeepSleepMinutes = prefs.getUShort("ads_min", 0);
+    } else {
+        uint8_t legacyHr = prefs.getUChar("ads_hr", 0);
+        if (legacyHr == 3) legacyHr = 2;
+        settings_.autoDeepSleepMinutes = static_cast<uint16_t>(legacyHr) * 60U;
+    }
+    settings_.batteryCapacityMah   = prefs.getUShort("bat_mah", 450);
 
     String ssid = prefs.getString("w_ssid", "");
     String pass = prefs.getString("w_pass", "");
@@ -57,14 +63,12 @@ bool SettingsManager::begin() {
     if (settings_.hapticDurationMs < 20) settings_.hapticDurationMs = 20;
     if (settings_.hapticDurationMs > 120) settings_.hapticDurationMs = 120;
     if (settings_.wifiNapTimeoutSec > 3600) settings_.wifiNapTimeoutSec = 120;
-    if (settings_.autoDeepSleepHours == 3) {
-        settings_.autoDeepSleepHours = 2; // Seamless migration from legacy 3h -> 2h
-    }
-    if (settings_.autoDeepSleepHours != 0 &&
-        settings_.autoDeepSleepHours != 1 &&
-        settings_.autoDeepSleepHours != 2 &&
-        settings_.autoDeepSleepHours != 6) {
-        settings_.autoDeepSleepHours = 0;
+    if (settings_.autoDeepSleepMinutes != 0 &&
+        settings_.autoDeepSleepMinutes != 30 &&
+        settings_.autoDeepSleepMinutes != 60 &&
+        settings_.autoDeepSleepMinutes != 120 &&
+        settings_.autoDeepSleepMinutes != 360) {
+        settings_.autoDeepSleepMinutes = 0;
     }
     if (settings_.batteryCapacityMah < 100 || settings_.batteryCapacityMah > 5000) {
         settings_.batteryCapacityMah = 450;
@@ -95,7 +99,7 @@ bool SettingsManager::save() {
     prefs.putBool("wifi_en",   settings_.wifiEnabled);
     prefs.putBool("ble_en",    settings_.bleEnabled);
     prefs.putUShort("w_nap",   settings_.wifiNapTimeoutSec);
-    prefs.putUChar("ads_hr",   settings_.autoDeepSleepHours);
+    prefs.putUShort("ads_min", settings_.autoDeepSleepMinutes);
     prefs.putUShort("bat_mah", settings_.batteryCapacityMah);
     prefs.putString("w_ssid",  settings_.wifiSsid);
     prefs.putString("w_pass",  settings_.wifiPass);

@@ -42,6 +42,11 @@ static String cliLine;
 static bool otaStarted = false;
 
 static void executePowerOffDeepSleep(PowerOffReason reason) {
+    // 0. Lock out Automatic Light Sleep & disarm Light Sleep GPIO wake BEFORE any shutdown delay()
+    //    so FreeRTOS Tickless Idle cannot re-enable ESP_SLEEP_WAKEUP_TIMER during shutdown.
+    power.setLightSleepAllowed(false);
+    input.disarmLightSleepWakeup();
+
     Serial.printf("[POWEROFF] Starting Deep Sleep shutdown (reason=%s)...\n",
                   DeepSleepManager::reasonLabel(reason));
     Serial.flush();
@@ -414,7 +419,7 @@ void loop() {
     }
     prevWifiConnected = curWifiConnected;
 
-    // Auto Deep Sleep (OFF / 3h / 6h): only counts while BATTERY_MODE + SCREEN_OFF + no veto
+    // Auto Deep Sleep (OFF / 30m / 1h / 2h / 6h): only counts while BATTERY_MODE + SCREEN_OFF + no veto
     static uint32_t autoDeepSleepSinceMs = 0;
     static uint32_t lastSeenActivityMs   = 0;
     uint32_t curActivityMs = ui.lastActivityMs();
@@ -422,7 +427,7 @@ void loop() {
         lastSeenActivityMs = curActivityMs;
         autoDeepSleepSinceMs = 0;
     }
-    uint8_t adsHours = settings.get().autoDeepSleepHours;
+    uint16_t adsMinutes = settings.get().autoDeepSleepMinutes;
     bool adsVeto = !power.isBatteryMode() ||
                    !display.isAsleep() ||
                    power.allowRemoteServices() ||
@@ -430,16 +435,41 @@ void loop() {
                    haMgr.isBusy() ||
                    haptic.isActive() ||
                    wifiMgr.isWakingFromNap();
-    if (adsHours == 0 || adsVeto) {
+    if (adsMinutes == 0 || adsVeto) {
         autoDeepSleepSinceMs = 0;
     } else {
         uint32_t nowMs = millis();
         if (autoDeepSleepSinceMs == 0) {
             autoDeepSleepSinceMs = nowMs;
         } else {
-            uint32_t thresholdMs = static_cast<uint32_t>(adsHours) * 3600UL * 1000UL;
+            uint32_t thresholdMs = static_cast<uint32_t>(adsMinutes) * 60UL * 1000UL;
             if ((nowMs - autoDeepSleepSinceMs) >= thresholdMs) {
                 executePowerOffDeepSleep(PowerOffReason::AUTO_IDLE);
+            }
+        }
+    }
+
+    // Low-Battery Deep Sleep Guard: if battery stays <= 5% continuously for 3 minutes on battery,
+    // enter Deep Sleep to prevent deep LiPo discharge. Checks every 10s to avoid extra ADC overhead.
+    static uint32_t lowBatLastCheckMs = 0;
+    static uint32_t lowBatSinceMs     = 0;
+    if (!power.isBatteryMode()) {
+        lowBatSinceMs = 0;
+    } else {
+        uint32_t nowMs = millis();
+        if ((nowMs - lowBatLastCheckMs) >= 10000UL) {
+            lowBatLastCheckMs = nowMs;
+            PowerStatus psLow = power.readStatus();
+            if (psLow.hasBatteryMonitor && psLow.batteryPercent >= 0 && psLow.batteryPercent <= 5) {
+                if (lowBatSinceMs == 0) {
+                    lowBatSinceMs = nowMs;
+                    Serial.printf("[POWER] Low battery (%d%% <= 5%%) detected; Deep Sleep in 3 min if sustained.\n",
+                                  psLow.batteryPercent);
+                } else if ((nowMs - lowBatSinceMs) >= 180000UL) {
+                    executePowerOffDeepSleep(PowerOffReason::LOW_BATTERY);
+                }
+            } else {
+                lowBatSinceMs = 0;
             }
         }
     }

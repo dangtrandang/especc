@@ -68,7 +68,7 @@ namespace {
         if (j.magic != JOURNAL_MAGIC) return false;
         if (j.version != JOURNAL_VERSION) return false;
         if (j.size != sizeof(RtcPowerOffJournal)) return false;
-        if (j.reason > static_cast<uint8_t>(PowerOffReason::AUTO_IDLE)) return false;
+        if (j.reason > static_cast<uint8_t>(PowerOffReason::LOW_BATTERY)) return false;
         if (j.wasOnBattery > 1) return false;
         return j.checksum == computeJournalChecksum(j);
     }
@@ -224,16 +224,17 @@ DeepSleepBootInfo DeepSleepManager::earlyBootRecovery() {
     rtc_gpio_pulldown_dis(swPin);
     rtc_gpio_pullup_en(swPin);
 
-    // 5. Clear all previous wake sources, keep RTC_PERIPH powered for internal pull-up,
-    //    and enable EXT1 ANY_LOW on GPIO16 only (never GPIO17/18 to avoid rotary-phase wake).
-    esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
-    esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);
-    esp_sleep_enable_ext1_wakeup_io(1ULL << swPin, ESP_EXT1_WAKEUP_ANY_LOW);
-
     Serial.printf("[DEEPSLEEP] Entering Deep Sleep Power Off (#%lu, reason=%s, wake=EXT1_LOW GPIO%d)\n",
                   static_cast<unsigned long>(nextCount), reasonLabel(reason), BoardPins::ENC_SW);
     Serial.flush();
     delay(20);
+
+    // 5. Clear all previous wake sources AFTER final delay() so FreeRTOS Tickless Idle
+    //    cannot re-arm ESP_SLEEP_WAKEUP_TIMER before esp_deep_sleep_start().
+    //    Keep RTC_PERIPH powered for internal pull-up, and enable EXT1 ANY_LOW on GPIO16 only.
+    esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
+    esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);
+    esp_sleep_enable_ext1_wakeup_io(1ULL << swPin, ESP_EXT1_WAKEUP_ANY_LOW);
 
     esp_deep_sleep_start();
     // Unreachable on hardware
@@ -257,7 +258,8 @@ const char* DeepSleepManager::reasonLabel(PowerOffReason reason) {
     switch (reason) {
         case PowerOffReason::USER_MENU:  return "USER_MENU";
         case PowerOffReason::SERIAL_CLI: return "SERIAL_CLI";
-        case PowerOffReason::AUTO_IDLE:  return "AUTO_IDLE";
-        default:                         return "NONE";
+        case PowerOffReason::AUTO_IDLE:   return "AUTO_IDLE";
+        case PowerOffReason::LOW_BATTERY: return "LOW_BATTERY";
+        default:                          return "NONE";
     }
 }

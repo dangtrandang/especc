@@ -7,7 +7,8 @@ enum class PowerOffReason : uint8_t {
     NONE = 0,
     USER_MENU,
     SERIAL_CLI,
-    AUTO_IDLE
+    AUTO_IDLE,
+    LOW_BATTERY
 };
 
 enum class BootWakeKind : uint8_t {

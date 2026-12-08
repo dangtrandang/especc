@@ -658,14 +658,14 @@ void UIManager::handleSettingsInput(InputEvent ev) {
                 ble_.setEnabled(cfg.bleEnabled);
                 break;
             case 12: {
-                static constexpr uint8_t kAutoDeepHrs[] = {0, 1, 2, 6};
-                constexpr int kCount = 4;
+                static constexpr uint16_t kAutoDeepMins[] = {0, 30, 60, 120, 360};
+                constexpr int kCount = 5;
                 int idx = 0;
                 for (int i = 0; i < kCount; ++i) {
-                    if (cfg.autoDeepSleepHours == kAutoDeepHrs[i]) idx = i;
+                    if (cfg.autoDeepSleepMinutes == kAutoDeepMins[i]) idx = i;
                 }
                 idx = (idx + dir + kCount) % kCount;
-                cfg.autoDeepSleepHours = kAutoDeepHrs[idx];
+                cfg.autoDeepSleepMinutes = kAutoDeepMins[idx];
                 break;
             }
         }
@@ -1634,8 +1634,13 @@ void UIManager::drawSettings(TFT_eSprite& s) {
                 }
                 break;
             case 12:
-                if (cfg.autoDeepSleepHours == 0) snprintf(val, sizeof(val), "Tắt");
-                else snprintf(val, sizeof(val), "%u giờ", static_cast<unsigned>(cfg.autoDeepSleepHours));
+                if (cfg.autoDeepSleepMinutes == 0) {
+                    snprintf(val, sizeof(val), "Tắt");
+                } else if (cfg.autoDeepSleepMinutes < 60) {
+                    snprintf(val, sizeof(val), "%u phút", static_cast<unsigned>(cfg.autoDeepSleepMinutes));
+                } else {
+                    snprintf(val, sizeof(val), "%u giờ", static_cast<unsigned>(cfg.autoDeepSleepMinutes / 60U));
+                }
                 break;
             case 13:
                 snprintf(val, sizeof(val), "Mở →");
