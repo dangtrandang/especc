@@ -27,13 +27,15 @@ especc/
 │   ├── platformio.ini           # Cấu hình board, TFT_eSPI & thư viện
 │   ├── include/
 │   │   └── board_pins.h         # Định nghĩa chân phần cứng đã kiểm chứng
+│   ├── tools/
+│   │   └── pack_game_art.py     # Đóng gói 11 ảnh Sepia Parchment (58×58 8-bit RGB565) → GameArt.h/.cpp
 │   └── src/
 │       ├── main.cpp             # Khởi tạo hệ thống, vòng lặp chính & Serial CLI
 │       ├── drivers/             # DisplayDriver, InputManager, SensorManager, HapticManager, PowerManager
 │       ├── core/                # SettingsManager (NVS), ClockManager (RTC/NTP), CalendarManager, WallpaperManager (LittleFS/GIF)
 │       ├── net/                 # WiFiManager, BLEManager (NimBLE NUS + HID Media), HAManager (REST HTTPS)
-│       ├── pet/                 # PetApp (Orange Cat Tamagotchi: SpriteBank RLE, AnimPlayer, PetModel, PetBrain, PetStorage, PetUI)
-│       └── ui/                  # UIManager (2-tier App Icon Carousel 5 trang, Clock, Calendar, HA, Music Remote, Pet, Menu)
+│       ├── game/                # GameApp (Realchill Trạm 09: Core 0 TLS, Outbox LittleFS, 11 ảnh Sepia 58×58)
+│       └── ui/                  # UIManager (2-tier App Icon Carousel 5 trang, Clock, Calendar, HA, Music Remote, Trạm 09, Menu)
 ├── firmware_pet/                # Bản tham chiếu độc lập Tamagotchi MVP (artwork PNG, tools đóng gói RLE & firmware standalone)
 ├── hw_test/                     # Chương trình kiểm tra phần cứng độc lập
 └── backup/                      # Bản sao lưu 4MB flash gốc (chỉ lưu cục bộ, bỏ qua trong git)
@@ -50,7 +52,7 @@ especc/
 | **G3 – Kết nối** | Wi-Fi lưu NVS, đồng bộ giờ NTP (GMT+7), BLE (`TS-ESP32-S3`, NUS UUID, gửi/nhận + ACK) | **Wi-Fi/NTP: PASS** · **BLE RX/TX: đã kiểm thử** |
 | **G4 – Home Assistant & Web Dashboard** | `HAManager` (REST HTTPS HTTP/1.1 chunked + WSS `state_changed` qua VPS/Cloudflare TLS 1.3, catalog 128 thiết bị + chọn lọc tối đa 32 thiết bị kích hoạt lưu NVS), `WebManager` (Dashboard, OTA, Wi-Fi 2.4GHz scan & trạng thái sóng) | **PASS** *(đã kiểm chứng thực tế qua VPS/Cloudflare: `WS OK`, tải 68 thiết bị, scan 12 mạng Wi-Fi 2.4GHz)* |
 | **G5 – Hoàn thiện** | Tối ưu pin LiPo (Giai đoạn 1–3: Demand Sensors, Event HA/UI, Dim/BLE, USB/Battery Mode) | **PASS** |
-| **G6 – Thú cưng ảo (Tamagotchi)** | Orange Cat High-color Kawaii Pixel Art (`72×72`, 5 animation RLE, 5 chỉ số, Encoder + IMU 25 Hz + Haptic, NVS `"pet_v1"` + RTC offline time) tích hợp vào `firmware_v1` | **PASS** |
+| **G6 – Client Realchill (Trạm 09)** | `GameApp` (HTTPS/TLS 1.3 Cloudflare, LittleFS cache + Outbox, honest offline snapshot, 11 ảnh Sepia `58×58` qua `GameArt`, đã gỡ `PetApp` khỏi `firmware_v1`; giữ `firmware_pet/` độc lập) | **PASS** *(đã kiểm chứng thực tế `GET /api/v1/esp/state` HTTP 200 với `https://t09.hongngochuyenhoc.com`)* |
 
 > **Phạm vi khóa chặt:** Chưa triển khai Game câu cá, Android BLE Gateway hay điều khiển HA qua điện thoại.
 
@@ -90,6 +92,10 @@ Tất cả thông tin nhạy cảm (mật khẩu Wi-Fi, URL & Long-Lived Access 
 | `ha test` | Kiểm tra REST `/api/`, tải danh sách entity và kết nối WebSocket |
 | `ha reload` | Tải lại danh sách entity (`light`, `switch`, `fan`, `cover`, `input_boolean`, `script`) |
 | `ha toggle <idx>` | Bật/tắt nhanh entity theo chỉ số |
+| `game set_url <url>` | Lưu URL server Realchill vào NVS (mặc định `https://t09.hongngochuyenhoc.com`) |
+| `game set_token <token>` | Lưu Device Token Realchill vào NVS (ẩn khi hiển thị) |
+| `game status` / `game sync` | Xem trạng thái Trạm 09 hoặc đồng bộ ngay qua Wi-Fi |
+| `game clear_outbox` | Xóa hàng đợi lệnh offline trên LittleFS |
 | `power off` | Đưa thiết bị vào chế độ Deep Sleep Power Off (đánh thức bằng nút nhấn `ENC_SW` GPIO 16) |
 
 ---
@@ -276,3 +282,11 @@ Tất cả thông tin nhạy cảm (mật khẩu Wi-Fi, URL & Long-Lived Access 
   * Khi khởi động hoặc thức dậy từ Wi-Fi Nap, ưu tiên nối slot 1 trước (`12s` timeout); nếu không có sóng sẽ tự xoay vòng sang các mạng đã lưu còn lại rồi tự đẩy mạng nối thành công lên ưu tiên 1 (hết danh sách mới vào backoff tiết kiệm pin).
   * Web Dashboard (tab **Cài đặt**) hiển thị badge **`Chế độ AP`** khi đang phát AP và danh sách **Wi-Fi đã lưu (`X/5`)** (ẩn mật khẩu) kèm nút **Nối** nhanh và **Xóa** từng mạng.
   * **Tài nguyên hiện tại (`min_spiffs.csv`):** `ts_esp32s3_fw_v1_idf` Flash `88.8%` (`1,746 KB / 1,966 KB`), RAM `30.3%`; fallback `ts_esp32s3_fw_v1` biên dịch sạch (`Flash 87.9%`, `RAM 30.2%`).
+
+### 6.19. Tích hợp Client Game Realchill — Trạm 09 (`GameApp`) & Gỡ `PetApp` khỏi `firmware_v1`
+* **Gỡ `PetApp` khỏi `firmware_v1`:** Xóa `firmware_v1/src/pet/` và `CLIENT_PET` (giữ nguyên thư mục tham chiếu độc lập `firmware_pet/`), trả Carousel tầng ngoài về **5 trang** gọn nhẹ (**Đồng hồ** ↔ **Lịch** ↔ **Home Assistant** ↔ **Điều khiển nhạc** ↔ **Trạm 09**).
+* **Kiến trúc Client Realchill (`GameModel.h`, `GameApp.h/.cpp`):**
+  * **Task Core 0 HTTPS/TLS 1.3 (`game_task`):** Đồng bộ `GET /api/v1/esp/state` và đẩy hàng đợi qua `POST /api/v1/esp/sync` theo pattern `WiFiClientSecure` + ALPN `http/1.1` qua Cloudflare (`X-Device-Id: esp32-ts-s3`, `Bearer <token>` lưu NVS `"fw_v1_cfg"`).
+  * **Honest Offline & Outbox (`LittleFS`):** Lưu snapshot cuối (`/rc_snap.bin`) và hàng đợi tối đa 6 lệnh (`/rc_obx.bin`) trên LittleFS (giải phóng vùng NVS 20KB). Khi mất Wi-Fi tuyệt đối **không giả lập đếm ngược** (hiển thị `MẤT SÓNG HH:MM`), tự đồng bộ lại hàng đợi (`REPLY_EVENT`, `USE_ITEM`, `EQUIP_GEAR`) khi có Wi-Fi và khóa lệnh `online_only`.
+  * **Giao diện Sepia Parchment `240×135` & 11 Ảnh Minh Họa (`GameArt.h/.cpp`):** Đóng gói 11 ảnh từ `Realchill/web/public/art/` (Trạm 09, Chân dung Scavenger, Tín hiệu Radio & 8 khu vực `K01`–`K08`) về `58×58` 8-bit indexed với bảng màu chung 256 màu RGB565 pre-swapped (`37.5 KB` dữ liệu ảnh trong Flash). Chia 5 sub-view điều khiển bằng 1 Encoder (`HUD`, `BỘ ĐÀM`, `CHỈ THỊ`, `TRANG BỊ`, `NHẬT KÝ`) kèm rung Haptic theo `CONFIRM` / `ALERT` / `DANGER`.
+* **Tài nguyên sau build `ts_esp32s3_fw_v1` (`min_spiffs.csv`):** RAM **`30.0%`** (`98,380 / 327,680` bytes), Flash **`88.4%`** (`1,737,568 / 1,966,080` bytes, còn trống `~228 KB`). Đã nạp lên `COM11` và kiểm chứng sync `HTTP 200` thành công với `https://t09.hongngochuyenhoc.com`.

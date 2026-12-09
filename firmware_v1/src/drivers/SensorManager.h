@@ -24,7 +24,6 @@ public:
     // Client IDs (0..31) for persistent demand registration (extensible for future plugins)
     static constexpr uint8_t CLIENT_UI_SENSORS = 0;
     static constexpr uint8_t CLIENT_WEB_API    = 1;
-    static constexpr uint8_t CLIENT_PET        = 2;
     static constexpr uint8_t CLIENT_PLUGIN_0   = 8;
 
     bool begin();
@@ -49,9 +48,9 @@ public:
 
     // One-shot flag indicating fresh sensor samples were read (1Hz UI/Web cadence)
     bool consumeDataUpdated();
-    // Dedicated one-shot flag for fast QMI8658C consumers (e.g. CLIENT_PET at 25Hz)
+    // Dedicated one-shot flag for fast QMI8658C consumers
     bool consumeQmiUpdated();
-    // Active QMI8658C sampling interval (40ms when CLIENT_PET holds QMI, else 1000ms)
+    // Active QMI8658C sampling interval (ms)
     uint32_t currentQmiIntervalMs() const;
 
 private:
@@ -83,5 +82,4 @@ private:
     bool     qmiUpdated_     = false;
 
     static constexpr uint32_t READ_INTERVAL_MS     = 1000;
-    static constexpr uint32_t QMI_FAST_INTERVAL_MS = 40; // 25 Hz when CLIENT_PET is active
 };

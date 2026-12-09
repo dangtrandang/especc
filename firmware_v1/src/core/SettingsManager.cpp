@@ -72,6 +72,11 @@ bool SettingsManager::begin() {
     setHaUrl(haUrl.c_str());
     setHaToken(haTok.c_str());
 
+    String gmUrl = prefs.getString("gm_url", "https://t09.hongngochuyenhoc.com");
+    String gmTok = prefs.getString("gm_tok", "");
+    setGameUrl(gmUrl.c_str());
+    setGameToken(gmTok.c_str());
+
     settings_.savedYear        = prefs.getUShort("yr", 2026);
     settings_.savedMonth       = prefs.getUChar("mo", 12);
     settings_.savedDay         = prefs.getUChar("dy", 5);
@@ -144,6 +149,8 @@ bool SettingsManager::save() {
     }
     prefs.putString("ha_url",  settings_.haUrl);
     prefs.putString("ha_tok",  settings_.haToken);
+    prefs.putString("gm_url",  settings_.gameUrl);
+    prefs.putString("gm_tok",  settings_.gameToken);
 
     prefs.putUShort("yr",      settings_.savedYear);
     prefs.putUChar("mo",       settings_.savedMonth);
@@ -257,6 +264,28 @@ void SettingsManager::setHaToken(const char* token) {
     if (!token) token = "";
     strncpy(settings_.haToken, token, sizeof(settings_.haToken) - 1);
     settings_.haToken[sizeof(settings_.haToken) - 1] = '\0';
+}
+
+void SettingsManager::setGameUrl(const char* url) {
+    if (!url || url[0] == '\0') {
+        url = "https://t09.hongngochuyenhoc.com";
+    }
+    strncpy(settings_.gameUrl, url, sizeof(settings_.gameUrl) - 1);
+    settings_.gameUrl[sizeof(settings_.gameUrl) - 1] = '\0';
+    size_t len = strlen(settings_.gameUrl);
+    while (len > 0 && settings_.gameUrl[len - 1] == '/') {
+        settings_.gameUrl[--len] = '\0';
+    }
+    if (settings_.gameUrl[0] == '\0') {
+        strncpy(settings_.gameUrl, "https://t09.hongngochuyenhoc.com", sizeof(settings_.gameUrl) - 1);
+        settings_.gameUrl[sizeof(settings_.gameUrl) - 1] = '\0';
+    }
+}
+
+void SettingsManager::setGameToken(const char* token) {
+    if (!token) token = "";
+    strncpy(settings_.gameToken, token, sizeof(settings_.gameToken) - 1);
+    settings_.gameToken[sizeof(settings_.gameToken) - 1] = '\0';
 }
 
 const char* SettingsManager::wallpaperName(uint8_t id) {

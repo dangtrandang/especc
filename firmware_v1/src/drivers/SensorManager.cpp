@@ -182,8 +182,7 @@ bool SensorManager::consumeQmiUpdated() {
 }
 
 uint32_t SensorManager::currentQmiIntervalMs() const {
-    const bool petFast = (qmiClients_ & (1UL << CLIENT_PET)) != 0;
-    return petFast ? QMI_FAST_INTERVAL_MS : READ_INTERVAL_MS;
+    return READ_INTERVAL_MS;
 }
 
 void SensorManager::update() {
@@ -226,7 +225,7 @@ void SensorManager::update() {
         }
     }
 
-    // QMI8658C: 25 Hz only while CLIENT_PET holds QMI; 1 Hz for all other clients
+    // QMI8658C: 1 Hz sampling when active
     const uint32_t qmiInterval = currentQmiIntervalMs();
     if (qmiActive_ && (qmiJustWoke || (now - lastQmiReadMs_) >= qmiInterval)) {
         lastQmiReadMs_ = now;

@@ -17,7 +17,7 @@
 #include "net/BLEManager.h"
 #include "net/HAManager.h"
 #include "net/WebManager.h"
-#include "pet/PetApp.h"
+#include "game/GameApp.h"
 #include "ui/UIManager.h"
 
 DisplayDriver   display;
@@ -33,9 +33,9 @@ BatteryLogger    batLog(power, clockMgr);
 WiFiManager      wifiMgr(settings, clockMgr);
 BLEManager       bleMgr;
 HAManager        haMgr(settings, wifiMgr);
-PetApp           petApp(sensors, haptic, power);
+GameApp          gameApp(settings, wifiMgr, haptic);
 
-UIManager ui(display, sensors, haptic, power, settings, clockMgr, calendarMgr, wallMgr, batLog, wifiMgr, bleMgr, haMgr, petApp);
+UIManager ui(display, sensors, haptic, power, settings, clockMgr, calendarMgr, wallMgr, batLog, wifiMgr, bleMgr, haMgr, gameApp);
 WebManager webMgr(display, sensors, haptic, power, settings, clockMgr, wallMgr, batLog, wifiMgr, bleMgr, haMgr, ui);
 
 static String cliLine;
@@ -66,10 +66,10 @@ static void executePowerOffDeepSleep(PowerOffReason reason) {
     }
     webMgr.stop();
     haMgr.prepareForDeepSleep(1500);
+    gameApp.prepareForDeepSleep(1500);
 
-    // 2. Flush active battery session & pet snapshot to RTC/NVS before cutting rails
+    // 2. Flush active battery session to NVS before cutting rails
     batLog.prepareForDeepSleep();
-    petApp.prepareForDeepSleep();
 
     // 3. Shut down Wi-Fi and BLE completely (preserves NVS credentials)
     wifiMgr.stopSetupAp(false);
@@ -102,6 +102,10 @@ static void printCliHelp() {
     Serial.println("  ha test                 : Test REST auth, load entities & start WSS");
     Serial.println("  ha reload               : Reload filtered entity list");
     Serial.println("  ha toggle <idx>         : Toggle entity by index");
+    Serial.println("  game set_url <url>      : Save Realchill server URL to NVS");
+    Serial.println("  game set_token <token>  : Save Realchill Device Token to NVS (masked)");
+    Serial.println("  game status | sync      : Inspect Realchill state or sync now");
+    Serial.println("  game clear_outbox       : Clear pending offline game commands");
     Serial.println("  power scan              : Scan I2C fuel gauge & ADC1 pins for battery");
     Serial.println("  power status            : Show USB/Battery mode, CPU MHz, state, sensors");
     Serial.println("  power off               : Enter Deep Sleep Power Off (wake via ENC_SW GPIO16)");
@@ -240,6 +244,32 @@ static void handleCliCommand(String cmd) {
         int idx = cmd.substring(10).toInt();
         Serial.printf("[HA] Requesting toggle for entity index %d...\n", idx);
         haMgr.requestToggle(idx);
+    } else if (cmd.startsWith("game set_url ")) {
+        String url = cmd.substring(13);
+        url.trim();
+        settings.setGameUrl(url.c_str());
+        settings.save();
+        gameApp.onConfigUpdated();
+        Serial.printf("[GAME] Saved URL='%s' to NVS.\n", settings.get().gameUrl);
+        ui.forceRedraw();
+    } else if (cmd.startsWith("game set_token ")) {
+        String tok = cmd.substring(15);
+        tok.trim();
+        settings.setGameToken(tok.c_str());
+        settings.save();
+        gameApp.onConfigUpdated();
+        // NEVER print token value to Serial!
+        Serial.printf("[GAME] Saved token to NVS (masked, len=%u).\n",
+                      static_cast<unsigned>(strlen(settings.get().gameToken)));
+        ui.forceRedraw();
+    } else if (cmd.equalsIgnoreCase("game status")) {
+        gameApp.printStatus();
+    } else if (cmd.equalsIgnoreCase("game sync")) {
+        Serial.println("[GAME] Requesting sync with Realchill server...");
+        gameApp.requestSync();
+    } else if (cmd.equalsIgnoreCase("game clear_outbox")) {
+        gameApp.clearOutbox();
+        ui.forceRedraw();
     } else if (cmd.equalsIgnoreCase("power scan")) {
         power.scanBatteryHardware();
     } else if (cmd.equalsIgnoreCase("power status")) {
@@ -314,8 +344,6 @@ void setup() {
     haptic.configure(cfg.hapticEnabled, cfg.hapticIntensity, cfg.hapticDurationMs);
     bool okInput   = input.begin();
     bool okSensors = sensors.begin();
-    // Restore Pet from RTC/NVS BEFORE ClockManager::begin() overwrites gettimeofday()
-    PetRestoreInfo petBoot = petApp.begin(boot);
     bool okClock   = clockMgr.begin(cfg.savedYear, cfg.savedMonth, cfg.savedDay,
                                     cfg.savedHour, cfg.savedMinute, 0);
     wallMgr.begin();
@@ -326,6 +354,7 @@ void setup() {
     wifiMgr.begin();
     bleMgr.begin(cfg.bleEnabled);
     haMgr.begin();
+    gameApp.begin();
     webMgr.begin();
 
     char pwrBuf[20];
@@ -340,11 +369,6 @@ void setup() {
     Serial.printf("[INIT] Display: %s | Haptic: %s | Input: %s | BMP280: %s | QMI8658C: %s\n",
                   okDisplay ? "OK" : "FAIL", okHaptic ? "OK" : "FAIL", okInput ? "OK" : "FAIL",
                   sensors.isBmpReady() ? "OK" : "FAIL", sensors.isQmiReady() ? "OK" : "FAIL");
-    Serial.printf("[INIT] PetApp: Restore=%s | Offline=%lus(used=%lus) | NVS#%lu\n",
-                  petBoot.restoredFromRtc ? "RTC" : (petBoot.restoredFromNvs ? "NVS" : "DEFAULT"),
-                  static_cast<unsigned long>(petBoot.offlineSecRaw),
-                  static_cast<unsigned long>(petBoot.offlineSecUsed),
-                  static_cast<unsigned long>(petBoot.nvsSaveCount));
     printCliHelp();
 
     ui.begin();
@@ -357,7 +381,6 @@ void loop() {
     sensors.update();
     power.update();
     batLog.update();
-    petApp.updateBackground(millis());
     wifiMgr.update();
     bleMgr.update();
     webMgr.update();
@@ -393,6 +416,19 @@ void loop() {
     if (haMgr.consumeWsUpdateEvent()) {
         ui.forceRedraw();
     }
+    if (gameApp.consumeDataChanged()) {
+        ui.forceRedraw();
+    }
+    GameHapticType gameHaptic = GameHapticType::NONE;
+    if (gameApp.consumeHaptic(gameHaptic)) {
+        if (gameHaptic == GameHapticType::DANGER) {
+            haptic.pulse(100, 120);
+        } else if (gameHaptic == GameHapticType::ALERT) {
+            haptic.pulse(80, 70);
+        } else {
+            haptic.confirm();
+        }
+    }
 
     input.handleLightSleepWake();
     if (input.consumeLightSleepEncoderWake() && display.isAsleep()) {
@@ -409,13 +445,14 @@ void loop() {
     ui.update();
     power.syncSystemState(display.isAsleep(), display.isDimmed());
     wifiMgr.setPowerSave(power.isBatteryMode(), display.isAsleep());
-    bool netBusy = power.allowRemoteServices() || haMgr.isBusy() || wifiMgr.isApSetupActive();
+    bool netBusy = power.allowRemoteServices() || haMgr.isBusy() || gameApp.isBusy() || wifiMgr.isApSetupActive();
     wifiMgr.updateNapPolicy(power.isBatteryMode(), display.isAsleep(), netBusy);
     bool allowLightSleep = power.isBatteryMode() &&
                            display.isAsleep() &&
                            !power.allowRemoteServices() &&
                            !webMgr.isRunning() &&
                            !haMgr.isBusy() &&
+                           !gameApp.isBusy() &&
                            !haptic.isActive() &&
                            !sensors.isBmpActive() &&
                            !sensors.isQmiActive() &&
@@ -433,6 +470,7 @@ void loop() {
     bool curWifiConnected = wifiMgr.isConnected();
     if (curWifiConnected && !prevWifiConnected) {
         haMgr.notifyTask();
+        gameApp.notifyTask();
     }
     prevWifiConnected = curWifiConnected;
 
@@ -450,6 +488,7 @@ void loop() {
                    power.allowRemoteServices() ||
                    webMgr.isRunning() ||
                    haMgr.isBusy() ||
+                   gameApp.isBusy() ||
                    haptic.isActive() ||
                    wifiMgr.isWakingFromNap() ||
                    wifiMgr.isApSetupActive();
@@ -493,9 +532,6 @@ void loop() {
     }
 
     uint32_t waitMs = power.loopDelayMs();
-    if (petApp.isActive() && !display.isAsleep() && waitMs > 20) {
-        waitMs = 20;
-    }
     if (haptic.isActive() && waitMs > 10) {
         waitMs = 10;
     }

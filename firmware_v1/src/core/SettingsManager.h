@@ -32,6 +32,10 @@ struct AppSettings {
     char     haUrl[96]        = "";
     char     haToken[256]     = "";
 
+    // Realchill (Tram 09) config stored in NVS (token never hardcoded/logged)
+    char     gameUrl[96]      = "https://t09.hongngochuyenhoc.com";
+    char     gameToken[128]   = "";
+
     // Saved manual/NTP clock baseline
     uint16_t savedYear        = 2026;
     uint8_t  savedMonth       = 12;
@@ -57,6 +61,8 @@ public:
     bool hasAnyWifi() const { return settings_.wifiSsid[0] != '\0' || settings_.savedWifiCount > 0; }
     void setHaUrl(const char* url);
     void setHaToken(const char* token);
+    void setGameUrl(const char* url);
+    void setGameToken(const char* token);
 
     static const char* wallpaperName(uint8_t id);
 

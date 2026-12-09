@@ -14,7 +14,7 @@
 #include "net/WiFiManager.h"
 #include "net/BLEManager.h"
 #include "net/HAManager.h"
-#include "pet/PetApp.h"
+#include "game/GameApp.h"
 
 enum class ScreenId : uint8_t {
     // Outer tier (5 top-level pages via Encoder rotate)
@@ -22,13 +22,13 @@ enum class ScreenId : uint8_t {
     APP_CALENDAR,
     APP_HA,
     APP_MUSIC,
-    APP_PET,
+    APP_GAME,
 
     // Inner tier (locked inside each app; Enter to enter, Hold to exit)
     CALENDAR_DETAIL,
     HA_LIST,
     MUSIC_CONTROL,
-    PET_GAME,
+    GAME_PLAY,
 
     // Quick Menu & system sub-screens (Hold from outer tier)
     MENU,
@@ -55,7 +55,7 @@ public:
               WiFiManager& wifi,
               BLEManager& ble,
               HAManager& ha,
-              PetApp& pet);
+              GameApp& game);
 
     void begin();
     void handleInput(InputEvent ev);
@@ -85,7 +85,7 @@ private:
     void drawAppCalendar(TFT_eSprite& s);
     void drawAppHa(TFT_eSprite& s);
     void drawAppMusic(TFT_eSprite& s);
-    void drawAppPet(TFT_eSprite& s);
+    void drawAppGame(TFT_eSprite& s);
 
     // Inner tier renderers
     void drawCalendarDetail(TFT_eSprite& s);
@@ -133,7 +133,7 @@ private:
     WiFiManager&      wifi_;
     BLEManager&      ble_;
     HAManager&       ha_;
-    PetApp&          pet_;
+    GameApp&         game_;
 
     ScreenId screen_ = ScreenId::HOME;
     FontSlot loadedFont_ = FontSlot::NONE;

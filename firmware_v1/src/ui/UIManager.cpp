@@ -84,7 +84,7 @@ UIManager::UIManager(DisplayDriver& display,
                      WiFiManager& wifi,
                      BLEManager& ble,
                      HAManager& ha,
-                     PetApp& pet)
+                     GameApp& game)
     : display_(display),
       sensors_(sensors),
       haptic_(haptic),
@@ -97,7 +97,7 @@ UIManager::UIManager(DisplayDriver& display,
       wifi_(wifi),
       ble_(ble),
       ha_(ha),
-      pet_(pet) {}
+      game_(game) {}
 
 void UIManager::begin() {
     DateTime dt = clock_.now();
@@ -129,11 +129,9 @@ void UIManager::notifyActivity() {
     wifi_.wakeFromNap();
     if (display_.isAsleep()) {
         display_.wake();
-        pet_.onPowerStateChanged(false, false, lastActivityMs_);
         dirty_ = true;
     } else if (display_.isDimmed()) {
         display_.undim();
-        pet_.onPowerStateChanged(false, false, lastActivityMs_);
     }
 }
 
@@ -167,7 +165,6 @@ void UIManager::handleInput(InputEvent ev) {
     }
     if (display_.isDimmed()) {
         display_.undim();
-        pet_.onPowerStateChanged(false, false, millis());
     }
     lastActivityMs_ = millis();
 
@@ -182,10 +179,10 @@ void UIManager::handleInput(InputEvent ev) {
             handleAppPageInput(ev, ScreenId::APP_CALENDAR, ScreenId::APP_MUSIC, ScreenId::HA_LIST);
             break;
         case ScreenId::APP_MUSIC:
-            handleAppPageInput(ev, ScreenId::APP_HA, ScreenId::APP_PET, ScreenId::MUSIC_CONTROL);
+            handleAppPageInput(ev, ScreenId::APP_HA, ScreenId::APP_GAME, ScreenId::MUSIC_CONTROL);
             break;
-        case ScreenId::APP_PET:
-            handleAppPageInput(ev, ScreenId::APP_MUSIC, ScreenId::HOME, ScreenId::PET_GAME);
+        case ScreenId::APP_GAME:
+            handleAppPageInput(ev, ScreenId::APP_MUSIC, ScreenId::HOME, ScreenId::GAME_PLAY);
             break;
         case ScreenId::CALENDAR_DETAIL:
             handleCalendarDetailInput(ev);
@@ -196,10 +193,10 @@ void UIManager::handleInput(InputEvent ev) {
         case ScreenId::MUSIC_CONTROL:
             handleMusicControlInput(ev);
             break;
-        case ScreenId::PET_GAME:
-            if (!pet_.handleInput(ev, lastActivityMs_)) {
-                pet_.exit();
-                screen_ = ScreenId::APP_PET;
+        case ScreenId::GAME_PLAY:
+            if (!game_.handleInput(ev, lastActivityMs_)) {
+                game_.exit();
+                screen_ = ScreenId::APP_GAME;
                 haptic_.confirm();
             }
             break;
@@ -239,19 +236,16 @@ void UIManager::update() {
         uint32_t timeoutMs = static_cast<uint32_t>(timeoutSec) * 1000UL;
         if (idleMs >= timeoutMs) {
             display_.sleep();
-            pet_.onPowerStateChanged(true, false, now);
             uiSensorMask_ = SensorManager::SENSOR_NONE;
             sensors_.setClientDemand(SensorManager::CLIENT_UI_SENSORS, SensorManager::SENSOR_NONE);
             return;
         }
         if (timeoutSec >= 10 && !display_.isDimmed() && idleMs >= (timeoutMs / 2UL)) {
             display_.dim(20);
-            pet_.onPowerStateChanged(false, true, now);
         }
     }
 
     bool screenAsleep = display_.isAsleep();
-    pet_.onPowerStateChanged(screenAsleep, display_.isDimmed(), now);
     uint8_t activeUiMask = (!screenAsleep && screen_ == ScreenId::SENSORS)
                                ? uiSensorMask_
                                : SensorManager::SENSOR_NONE;
@@ -288,8 +282,8 @@ void UIManager::update() {
                 dirty_ = true;
             }
         }
-    } else if (screen_ == ScreenId::PET_GAME) {
-        if (pet_.updateActive(now)) {
+    } else if (screen_ == ScreenId::GAME_PLAY) {
+        if (game_.updateActive(now)) {
             dirty_ = true;
         }
     } else if (screen_ == ScreenId::SENSORS) {
@@ -335,7 +329,7 @@ void UIManager::handleHomeInput(InputEvent ev) {
         screen_ = ScreenId::APP_CALENDAR;
         haptic_.click();
     } else if (ev == InputEvent::ROTATE_LEFT) {
-        screen_ = ScreenId::APP_PET;
+        screen_ = ScreenId::APP_GAME;
         haptic_.click();
     } else if (ev == InputEvent::PRESS) {
         // Single press does nothing (no accidental wallpaper switch); Double-Enter toggles Topbar (5s)
@@ -378,8 +372,8 @@ void UIManager::handleAppPageInput(InputEvent ev, ScreenId prevPage, ScreenId ne
             } else if (ble_.state() == BleState::STANDBY) {
                 ble_.requestAdvertising(BLEManager::USE_HID_MEDIA, BLEManager::DEFAULT_ADV_WINDOW_MS);
             }
-        } else if (enterTarget == ScreenId::PET_GAME) {
-            pet_.enter(millis());
+        } else if (enterTarget == ScreenId::GAME_PLAY) {
+            game_.enter(millis());
         }
         screen_ = enterTarget;
         haptic_.confirm();
@@ -818,13 +812,13 @@ void UIManager::render() {
         case ScreenId::APP_CALENDAR:    drawAppCalendar(s);    break;
         case ScreenId::APP_HA:          drawAppHa(s);          break;
         case ScreenId::APP_MUSIC:       drawAppMusic(s);       break;
-        case ScreenId::APP_PET:         drawAppPet(s);         break;
+        case ScreenId::APP_GAME:        drawAppGame(s);        break;
         case ScreenId::CALENDAR_DETAIL: drawCalendarDetail(s); break;
         case ScreenId::HA_LIST:         drawHaList(s);         break;
         case ScreenId::MUSIC_CONTROL:   drawMusicControl(s);   break;
-        case ScreenId::PET_GAME:
+        case ScreenId::GAME_PLAY:
             useFont(s, FontSlot::VN14);
-            pet_.render(s, millis());
+            game_.render(s, millis());
             break;
         case ScreenId::MENU:            drawMenu(s);           break;
         case ScreenId::SENSORS:         drawSensors(s);        break;
@@ -1132,47 +1126,32 @@ void UIManager::drawAppMusic(TFT_eSprite& s) {
     if (topbarVisible_) drawStatusBar(s);
 }
 
-// Page 5: Icon App Thú cưng ảo (Orange Cat Tamagotchi)
-void UIManager::drawAppPet(TFT_eSprite& s) {
+// Page 5: Icon App Trạm 09 (Realchill Survival)
+void UIManager::drawAppGame(TFT_eSprite& s) {
     s.fillSprite(COL_BG_DARK);
 
     const int ix = 94, iy = 22, iw = 52, ih = 46;
-    const uint16_t boxBg  = s.color565(64, 42, 24);
-    const uint16_t catOrg = s.color565(248, 166, 68);
-    const uint16_t earPnk = s.color565(245, 138, 152);
-    const uint16_t eyeDk  = s.color565(42, 20, 16);
+    const uint16_t paperBg = s.color565(74, 54, 34);
+    const uint16_t amberBd = s.color565(218, 152, 64);
+    const uint16_t alertRd = s.color565(226, 74, 58);
 
-    s.fillRoundRect(ix, iy, iw, ih, 9, boxBg);
-    s.drawRoundRect(ix, iy, iw, ih, 9, catOrg);
-
-    // Cute minimal orange cat face icon
-    const int cx = ix + iw / 2;
-    const int cy = iy + 27;
-    s.fillTriangle(cx - 14, cy - 4, cx - 12, cy - 17, cx - 4, cy - 10, catOrg);
-    s.fillTriangle(cx + 14, cy - 4, cx + 12, cy - 17, cx + 4, cy - 10, catOrg);
-    s.fillTriangle(cx - 11, cy - 7, cx - 10, cy - 13, cx - 6, cy - 9, earPnk);
-    s.fillTriangle(cx + 11, cy - 7, cx + 10, cy - 13, cx + 6, cy - 9, earPnk);
-    s.fillCircle(cx, cy, 13, catOrg);
-    s.fillCircle(cx - 5, cy - 2, 2, eyeDk);
-    s.fillCircle(cx + 5, cy - 2, 2, eyeDk);
-    s.fillCircle(cx - 8, cy + 2, 2, earPnk);
-    s.fillCircle(cx + 8, cy + 2, 2, earPnk);
-    s.fillTriangle(cx - 2, cy + 1, cx + 2, cy + 1, cx, cy + 3, earPnk);
+    s.fillRoundRect(ix, iy, iw, ih, 9, paperBg);
+    GameArt::blitArt(s, game_.activeArtId(), ix + 2, iy + 2, 5, 8, 48, 42);
+    s.drawRoundRect(ix, iy, iw, ih, 9, game_.hasAlert() ? alertRd : amberBd);
+    s.drawRoundRect(ix + 1, iy + 1, iw - 2, ih - 2, 8, paperBg);
+    if (game_.hasAlert()) {
+        s.fillCircle(ix + iw - 5, iy + 5, 4, alertRd);
+    }
 
     useFont(s, FontSlot::VN16);
     s.setTextDatum(MC_DATUM);
     s.setTextColor(TFT_WHITE, COL_BG_DARK, false);
-    s.drawString("Thú cưng", 120, 84);
+    s.drawString("Trạm 09", 120, 84);
 
     useFont(s, FontSlot::VN14);
-    const PetModel& pm = pet_.model();
-    char sub[40];
-    if (pm.isSleeping()) {
-        snprintf(sub, sizeof(sub), "Đang ngủ · Năng lượng %u%%", pm.energy());
-    } else {
-        snprintf(sub, sizeof(sub), "No %u%% · Vui %u%% · Nhấn mở", pm.hunger(), pm.happiness());
-    }
-    s.setTextColor(catOrg, COL_BG_DARK, false);
+    char sub[44];
+    game_.summarySubtitle(sub, sizeof(sub));
+    s.setTextColor(game_.hasAlert() ? alertRd : amberBd, COL_BG_DARK, false);
     s.drawString(sub, 120, 104);
 
     drawPageDots(s, 4, 5, 120, 125);
