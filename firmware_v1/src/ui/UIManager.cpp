@@ -750,10 +750,10 @@ void UIManager::handleClockSetInput(InputEvent ev) {
 
 void UIManager::handleBatteryInfoInput(InputEvent ev) {
     if (ev == InputEvent::ROTATE_RIGHT) {
-        sysPowerPage_ = static_cast<uint8_t>((sysPowerPage_ + 1) % 3);
+        sysPowerPage_ = static_cast<uint8_t>((sysPowerPage_ + 1) % 4);
         haptic_.click();
     } else if (ev == InputEvent::ROTATE_LEFT) {
-        sysPowerPage_ = static_cast<uint8_t>((sysPowerPage_ + 2) % 3);
+        sysPowerPage_ = static_cast<uint8_t>((sysPowerPage_ + 3) % 4);
         haptic_.click();
     } else if (ev == InputEvent::PRESS || ev == InputEvent::LONG_PRESS) {
         screen_ = ScreenId::MENU;
@@ -1696,11 +1696,13 @@ void UIManager::drawBatteryInfo(TFT_eSprite& s) {
     s.setTextDatum(ML_DATUM);
     s.setTextColor(COL_ACCENT, COL_BAR_BG, false);
     const char* pageTitle = (sysPowerPage_ == 0) ? "Pin & Thời lượng"
-                          : (sysPowerPage_ == 1) ? "Ngủ tắt màn"
+                          : (sysPowerPage_ == 1) ? "Ngủ nông (Light)"
+                          : (sysPowerPage_ == 2) ? "Ngủ sâu (Deep)"
                                                  : "CPU & Hệ thống";
-    const char* pageIdx   = (sysPowerPage_ == 0) ? "1/3 · Xoay"
-                          : (sysPowerPage_ == 1) ? "2/3 · Xoay"
-                                                 : "3/3 · Xoay";
+    const char* pageIdx   = (sysPowerPage_ == 0) ? "1/4 · Xoay"
+                          : (sysPowerPage_ == 1) ? "2/4 · Xoay"
+                          : (sysPowerPage_ == 2) ? "3/4 · Xoay"
+                                                 : "4/4 · Xoay";
     s.drawString(pageTitle, 8, 12);
     useFont(s, FontSlot::VN14);
     s.setTextDatum(MR_DATUM);
@@ -1850,8 +1852,73 @@ void UIManager::drawBatteryInfo(TFT_eSprite& s) {
                  slpCnt, power_.isLightSleepConfigured() ? "ON" : "OFF");
         s.setTextColor(COL_MUTED, COL_CARD_BG, false);
         s.drawString(buf, 12, 119);
+    } else if (sysPowerPage_ == 2) {
+        // Page 3/4: Deep Sleep (Off -> Wake) battery delta log
+        DeepSleepRecord dr;
+        int deepCnt = batLog_.deepRecordCount();
+
+        s.fillRoundRect(6, 26, DisplayDriver::WIDTH - 12, 60, 6, COL_CARD_BG);
+        s.setTextDatum(ML_DATUM);
+        if (deepCnt > 0 && batLog_.getDeepRecord(0, dr)) {
+            const char* rLbl = (dr.reason == static_cast<uint8_t>(PowerOffReason::AUTO_IDLE))   ? "AUTO"
+                             : (dr.reason == static_cast<uint8_t>(PowerOffReason::LOW_BATTERY)) ? "LOW5%"
+                             : (dr.reason == static_cast<uint8_t>(PowerOffReason::USER_MENU))   ? "USER"
+                                                                                                 : "CLI";
+            uint32_t dh = dr.durationSec / 3600UL;
+            uint32_t dm = (dr.durationSec % 3600UL) / 60UL;
+            if (dr.durationSec > 0) {
+                snprintf(buf, sizeof(buf), "Ngủ sâu: %lug %lup (%s)",
+                         static_cast<unsigned long>(dh), static_cast<unsigned long>(dm), rLbl);
+            } else {
+                snprintf(buf, sizeof(buf), "Ngủ sâu: Dậy %02u:%02u (%s)",
+                         dr.wakeHour, dr.wakeMin, rLbl);
+            }
+            s.setTextColor(TFT_WHITE, COL_CARD_BG, false);
+            s.drawString(buf, 12, 39);
+
+            int dPct = static_cast<int>(dr.startPct) - static_cast<int>(dr.endPct);
+            if (dr.wokeOnUsb) {
+                snprintf(buf, sizeof(buf), "Pin: %d%% → %d%% (USB)", dr.startPct, dr.endPct);
+            } else if (dPct > 0) {
+                snprintf(buf, sizeof(buf), "Pin: %d%% → %d%% (-%d%%)", dr.startPct, dr.endPct, dPct);
+            } else {
+                snprintf(buf, sizeof(buf), "Pin: %d%% → %d%% (0%%)", dr.startPct, dr.endPct);
+            }
+            s.setTextColor(COL_GREEN_SOFT, COL_CARD_BG, false);
+            s.drawString(buf, 12, 56);
+
+            snprintf(buf, sizeof(buf), "Áp: %.2fV → %.2fV",
+                     dr.startMv / 1000.0f, dr.endMv / 1000.0f);
+            s.setTextColor(TFT_CYAN, COL_CARD_BG, false);
+            s.drawString(buf, 12, 73);
+        } else {
+            s.setTextColor(TFT_WHITE, COL_CARD_BG, false);
+            s.drawString("Chưa có lịch sử ngủ sâu", 12, 46);
+            s.setTextColor(COL_MUTED, COL_CARD_BG, false);
+            s.drawString("Tắt sâu rồi nhấn Enter để đo", 12, 66);
+        }
+
+        s.fillRoundRect(6, 90, DisplayDriver::WIDTH - 12, 40, 6, COL_CARD_BG);
+        s.setTextDatum(ML_DATUM);
+        if (deepCnt > 0 && batLog_.getDeepRecord(0, dr)) {
+            if (dr.wokeOnUsb) {
+                snprintf(buf, sizeof(buf), "Chênh áp: Dậy lúc cắm USB");
+            } else if (dr.deltaMv > 0) {
+                snprintf(buf, sizeof(buf), "Chênh áp: -%d mV", static_cast<int>(dr.deltaMv));
+            } else {
+                snprintf(buf, sizeof(buf), "Chênh áp: +%d mV (giữ áp)", static_cast<int>(-dr.deltaMv));
+            }
+            s.setTextColor(TFT_YELLOW, COL_CARD_BG, false);
+            s.drawString(buf, 12, 102);
+        } else {
+            s.setTextColor(COL_MUTED, COL_CARD_BG, false);
+            s.drawString("Chênh áp: -- mV", 12, 102);
+        }
+        snprintf(buf, sizeof(buf), "Đã lưu: %d lần ngủ sâu (NVS)", deepCnt);
+        s.setTextColor(COL_MUTED, COL_CARD_BG, false);
+        s.drawString(buf, 12, 119);
     } else {
-        // Page 3/3: CPU Frequency, Core 0 / Core 1 Load Bars, Heap & Power Profile
+        // Page 4/4: CPU Frequency, Core 0 / Core 1 Load Bars, Heap & Power Profile
         s.fillRoundRect(6, 26, DisplayDriver::WIDTH - 12, 54, 6, COL_CARD_BG);
         s.setTextDatum(ML_DATUM);
         snprintf(buf, sizeof(buf), "CPU: %luMHz (%s) · %s",

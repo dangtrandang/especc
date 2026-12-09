@@ -52,6 +52,12 @@ static void executePowerOffDeepSleep(PowerOffReason reason) {
     Serial.flush();
 
     bool onBattery = power.isBatteryMode();
+    PowerStatus psOff = power.readStatus();
+    int8_t   sleepPct   = psOff.hasBatteryMonitor ? psOff.batteryPercent : -1;
+    uint16_t sleepMv    = (psOff.hasBatteryMonitor && !isnan(psOff.batteryVoltage) && psOff.batteryVoltage > 0.0f)
+                              ? static_cast<uint16_t>(psOff.batteryVoltage * 1000.0f + 0.5f)
+                              : 0;
+    int64_t  sleepEpoch = static_cast<int64_t>(time(nullptr));
 
     // 1. Stop OTA, Web Server, and Home Assistant REST task safely
     if (otaStarted) {
@@ -77,7 +83,7 @@ static void executePowerOffDeepSleep(PowerOffReason reason) {
     input.prepareForDeepSleep();
 
     // 5. Wait for button release, write RTC journal, hold pads, arm EXT1 GPIO16, sleep
-    DeepSleepManager::enterDeepSleep(reason, onBattery);
+    DeepSleepManager::enterDeepSleep(reason, onBattery, sleepPct, sleepMv, sleepEpoch);
 }
 
 static void printCliHelp() {
@@ -306,6 +312,7 @@ void setup() {
     wallMgr.begin();
     batLog.setCapacityMah(cfg.batteryCapacityMah);
     batLog.begin();
+    batLog.recordDeepSleepWake(boot);
 
     wifiMgr.begin();
     bleMgr.begin(cfg.bleEnabled);

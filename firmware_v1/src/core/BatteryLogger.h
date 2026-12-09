@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include "drivers/PowerManager.h"
 #include "core/ClockManager.h"
+#include "core/DeepSleepManager.h"
 
 struct BatterySample {
     uint8_t  hour;
@@ -53,6 +54,22 @@ struct SleepDrainRecord {
     int16_t  mvPerHour;   // Direct voltage drop rate (mV/h), never fake mA
 };
 
+struct DeepSleepRecord {
+    uint16_t year;
+    uint8_t  month;
+    uint8_t  day;
+    uint8_t  wakeHour;
+    uint8_t  wakeMin;
+    uint32_t durationSec; // Offline Deep Sleep duration
+    int8_t   startPct;
+    int8_t   endPct;
+    uint16_t startMv;
+    uint16_t endMv;
+    int16_t  deltaMv;     // startMv - endMv (0 if woke while charging on USB)
+    uint8_t  reason;      // PowerOffReason
+    uint8_t  wokeOnUsb;   // 1 if USB connected at wake
+};
+
 struct ActiveBatterySession {
     bool     active       = false;
     uint16_t year         = 0;
@@ -76,10 +93,12 @@ public:
     static constexpr int     MAX_DAYS             = 7;
     static constexpr int     MAX_SAMPLES          = 96; // 5-min intervals -> 8 hours
     static constexpr int     MAX_SLEEP_RECORDS    = 8;  // Recent screen-off sleep sessions
+    static constexpr int     MAX_DEEP_RECORDS     = 8;  // Recent Deep Sleep (off -> wake) records
 
     BatteryLogger(PowerManager& power, ClockManager& clock);
 
     void begin();
+    void recordDeepSleepWake(const DeepSleepBootInfo& boot);
     void update();
     void prepareForDeepSleep();
     void clearHistory();
@@ -100,11 +119,16 @@ public:
     int  sleepRecordCount() const { return sleepRecordCount_; }
     bool getSleepRecord(int index, SleepDrainRecord& out) const; // 0 = most recent
 
+    int  deepRecordCount() const { return deepRecordCount_; }
+    bool getDeepRecord(int index, DeepSleepRecord& out) const;   // 0 = most recent
+
 private:
     void loadFromNvs();
     void saveToNvs();
     void loadSleepFromNvs();
     void saveSleepToNvs();
+    void loadDeepFromNvs();
+    void saveDeepToNvs();
     void finalizeSleepWindow();
     void startSession(const PowerStatus& ps, const DateTime& dt);
     void finishSession(const PowerStatus& ps, const DateTime& dt);
@@ -167,6 +191,9 @@ private:
     uint16_t         sleepLastMv_        = 0;
     SleepDrainRecord sleepRecords_[MAX_SLEEP_RECORDS] = {};
     int              sleepRecordCount_   = 0;
+
+    DeepSleepRecord  deepRecords_[MAX_DEEP_RECORDS]   = {};
+    int              deepRecordCount_    = 0;
 
     static constexpr uint32_t SAMPLE_INTERVAL_MS     = 300000; // 5 minutes
     static constexpr uint32_t CHECKPOINT_INTERVAL_MS = 600000; // 10 minutes

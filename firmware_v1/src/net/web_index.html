@@ -389,8 +389,14 @@ input[type=range]{width:100%;accent-color:var(--ac);cursor:pointer}
 
     <!-- SCREEN-OFF SLEEP DRAIN LOG -->
     <div class="card" style="margin-bottom:14px">
-      <div class="card-h"><div><div class="card-t">Nhật ký ngủ tắt màn (Screen-Off Sleep Log)</div><div class="card-s">Đo riêng lúc tắt màn trên pin (bỏ 3p đầu, khóa số trước khi đánh thức — không nhiễu Wi-Fi/Web, 8 phiên gần nhất)</div></div></div>
+      <div class="card-h"><div><div class="card-t">Nhật ký ngủ nông (Light Sleep · Tắt màn)</div><div class="card-s">Đo riêng lúc tắt màn trên pin (bỏ 3p đầu, khóa số trước khi đánh thức — 8 phiên gần nhất)</div></div></div>
       <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Ngày</th><th>Giờ ngủ</th><th>Thời gian</th><th>Pin (%)</th><th>Điện áp (V)</th><th>Sụt áp</th></tr></thead><tbody id="bSleep"><tr><td colspan="6" class="mut">Chưa có phiên ngủ tắt màn (cần tắt màn trên pin ≥ 6 phút)</td></tr></tbody></table></div>
+    </div>
+
+    <!-- DEEP SLEEP (OFF -> WAKE) DELTA LOG -->
+    <div class="card" style="margin-bottom:14px">
+      <div class="card-h"><div><div class="card-t">Lịch sử ngủ sâu (Deep Sleep: Tắt → Dậy)</div><div class="card-s">Chênh lệch pin &amp; điện áp từ lúc vào Deep Sleep đến khi nhấn Enter bật lại (8 lần gần nhất)</div></div></div>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Ngày</th><th>Giờ dậy</th><th>Ngủ sâu</th><th>Pin (Tắt→Dậy)</th><th>Điện áp (V)</th><th>Chênh áp</th><th>Lý do</th></tr></thead><tbody id="bDeep"><tr><td colspan="7" class="mut">Chưa có lần ngủ sâu nào được ghi nhận</td></tr></tbody></table></div>
     </div>
 
     <!-- RUNTIME HISTORY TABLES -->
@@ -648,6 +654,11 @@ async function loadBattery(showToast){
     g('bSess').innerHTML=sess.length?sess.map(s=>`<tr><td>${esc(s.date)}</td><td>${esc(s.start)}→${esc(s.end)}</td><td><b>${fmtDur(s.durationSec)}</b></td><td>${s.startPct}%→${s.endPct}%</td><td>${s.avgMaEst>0?('~'+s.avgMaEst+'mA'):'--'}</td></tr>`).join(''):'<tr><td colspan="5" class="mut">Chưa có phiên chạy pin nào được lưu</td></tr>';
     const slp=d.sleepLogs||[];
     g('bSleep').innerHTML=slp.length?slp.map(x=>`<tr><td>${esc(x.date)}</td><td>${esc(x.start)}→${esc(x.end)}</td><td><b>${fmtDur(x.durationSec)}</b></td><td>${x.startPct}%→${x.endPct}%</td><td>${(x.startMv/1000).toFixed(2)}V→${(x.endMv/1000).toFixed(2)}V</td><td><b>${x.mvPerHour} mV/h</b></td></tr>`).join(''):'<tr><td colspan="6" class="mut">Chưa có phiên ngủ tắt màn (cần tắt màn trên pin ≥ 6 phút)</td></tr>';
+    const dlp=d.deepLogs||[];
+    g('bDeep').innerHTML=dlp.length?dlp.map(x=>{
+      const dStr=x.wokeOnUsb?'USB':(x.deltaMv>0?('-'+x.deltaMv+' mV'):('+'+(-x.deltaMv)+' mV'));
+      return `<tr><td>${esc(x.date)}</td><td>${esc(x.wake)}</td><td><b>${x.durationSec>0?fmtDur(x.durationSec):'--'}</b></td><td>${x.startPct}%→${x.endPct}%</td><td>${(x.startMv/1000).toFixed(2)}V→${(x.endMv/1000).toFixed(2)}V</td><td><b>${dStr}</b></td><td>${esc(x.reason||'--')}</td></tr>`;
+    }).join(''):'<tr><td colspan="7" class="mut">Chưa có lần ngủ sâu nào được ghi nhận</td></tr>';
     if(showToast) toast('Đã cập nhật thống kê pin','ok');
   }catch(e){
     if(showToast) toast('Lỗi tải thống kê pin','err');

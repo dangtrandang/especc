@@ -9,6 +9,8 @@ namespace {
     constexpr uint32_t    BLOB_MAGIC      = 0x42415431; // 'BAT1'
     constexpr const char* KEY_SLEEP_BLOB  = "sleep_v1";
     constexpr uint32_t    SLEEP_MAGIC     = 0x534C5031; // 'SLP1'
+    constexpr const char* KEY_DEEP_BLOB   = "deep_v1";
+    constexpr uint32_t    DEEP_MAGIC      = 0x444C5031; // 'DLP1'
 
     struct NvsBatteryBlob {
         uint32_t         magic;
@@ -26,6 +28,13 @@ namespace {
         SleepDrainRecord records[BatteryLogger::MAX_SLEEP_RECORDS];
     };
 
+    struct NvsDeepBlob {
+        uint32_t        magic;
+        uint8_t         count;
+        uint8_t         reserved[3];
+        DeepSleepRecord records[BatteryLogger::MAX_DEEP_RECORDS];
+    };
+
     uint16_t voltageToMv(float v) {
         if (isnan(v) || v < 0.0f) return 0;
         return static_cast<uint16_t>(v * 1000.0f + 0.5f);
@@ -38,6 +47,7 @@ BatteryLogger::BatteryLogger(PowerManager& power, ClockManager& clock)
 void BatteryLogger::begin() {
     loadFromNvs();
     loadSleepFromNvs();
+    loadDeepFromNvs();
 
     PowerStatus ps = power_.readStatus();
     DateTime dt = clock_.now();
@@ -129,6 +139,95 @@ void BatteryLogger::saveSleepToNvs() {
     free(blob);
 }
 
+void BatteryLogger::loadDeepFromNvs() {
+    Preferences prefs;
+    if (!prefs.begin(NVS_NS, true)) return;
+    size_t len = prefs.getBytesLength(KEY_DEEP_BLOB);
+    if (len == sizeof(NvsDeepBlob)) {
+        NvsDeepBlob* blob = static_cast<NvsDeepBlob*>(malloc(sizeof(NvsDeepBlob)));
+        if (blob) {
+            if (prefs.getBytes(KEY_DEEP_BLOB, blob, sizeof(NvsDeepBlob)) == sizeof(NvsDeepBlob) &&
+                blob->magic == DEEP_MAGIC &&
+                blob->count <= MAX_DEEP_RECORDS) {
+                deepRecordCount_ = blob->count;
+                memcpy(deepRecords_, blob->records, sizeof(deepRecords_));
+                Serial.printf("[BATLOG] Loaded %d deep sleep records from NVS.\n", deepRecordCount_);
+            }
+            free(blob);
+        }
+    }
+    prefs.end();
+}
+
+void BatteryLogger::saveDeepToNvs() {
+    NvsDeepBlob* blob = static_cast<NvsDeepBlob*>(calloc(1, sizeof(NvsDeepBlob)));
+    if (!blob) return;
+    blob->magic = DEEP_MAGIC;
+    blob->count = static_cast<uint8_t>(deepRecordCount_);
+    memcpy(blob->records, deepRecords_, sizeof(deepRecords_));
+
+    Preferences prefs;
+    if (prefs.begin(NVS_NS, false)) {
+        prefs.putBytes(KEY_DEEP_BLOB, blob, sizeof(NvsDeepBlob));
+        prefs.end();
+    }
+    free(blob);
+}
+
+void BatteryLogger::recordDeepSleepWake(const DeepSleepBootInfo& boot) {
+    bool isDeepWake = (boot.wakeKind == BootWakeKind::DEEP_SLEEP_BUTTON ||
+                       boot.wakeKind == BootWakeKind::DEEP_SLEEP_OTHER);
+    if (!isDeepWake || !boot.journalValid || boot.sleepMv == 0) return;
+
+    PowerStatus ps = power_.readStatus();
+    if (!ps.hasBatteryMonitor) return;
+    uint16_t wakeMv = voltageToMv(ps.batteryVoltage);
+    if (wakeMv == 0) return;
+
+    DateTime dt = clock_.now();
+    uint32_t durSec = 0;
+    if (boot.sleepEpoch >= 1700000000LL && boot.wakeEpoch > boot.sleepEpoch) {
+        int64_t diff = boot.wakeEpoch - boot.sleepEpoch;
+        if (diff > 30LL * 86400LL) diff = 30LL * 86400LL;
+        durSec = static_cast<uint32_t>(diff);
+    }
+
+    int moveCnt = (deepRecordCount_ < MAX_DEEP_RECORDS)
+                      ? deepRecordCount_
+                      : (MAX_DEEP_RECORDS - 1);
+    if (moveCnt > 0) {
+        memmove(&deepRecords_[1], &deepRecords_[0],
+                static_cast<size_t>(moveCnt) * sizeof(DeepSleepRecord));
+    }
+    if (deepRecordCount_ < MAX_DEEP_RECORDS) deepRecordCount_++;
+
+    DeepSleepRecord& r = deepRecords_[0];
+    r.year        = dt.year;
+    r.month       = dt.month;
+    r.day         = dt.day;
+    r.wakeHour    = dt.hour;
+    r.wakeMin     = dt.minute;
+    r.durationSec = durSec;
+    r.startPct    = boot.sleepPct;
+    r.endPct      = ps.batteryPercent;
+    r.startMv     = boot.sleepMv;
+    r.endMv       = wakeMv;
+    r.wokeOnUsb   = ps.usbConnected ? 1 : 0;
+    r.deltaMv     = ps.usbConnected
+                        ? 0
+                        : static_cast<int16_t>(static_cast<int32_t>(boot.sleepMv) - static_cast<int32_t>(wakeMv));
+    r.reason      = static_cast<uint8_t>(boot.lastReason);
+
+    saveDeepToNvs();
+    Serial.printf("[BATLOG] Deep Sleep wake logged: %lus, %d%%->%d%%, %u->%umV (dMv=%d, usb=%u, reason=%s)\n",
+                  static_cast<unsigned long>(r.durationSec),
+                  r.startPct, r.endPct,
+                  static_cast<unsigned>(r.startMv), static_cast<unsigned>(r.endMv),
+                  static_cast<int>(r.deltaMv),
+                  static_cast<unsigned>(r.wokeOnUsb),
+                  DeepSleepManager::reasonLabel(boot.lastReason));
+}
+
 void BatteryLogger::finalizeSleepWindow() {
     if (sleepTracking_ && sleepHasLast_ && sleepLastMs_ > sleepStartMs_) {
         uint32_t durSec = (sleepLastMs_ - sleepStartMs_) / 1000UL;
@@ -185,10 +284,13 @@ void BatteryLogger::clearHistory() {
     memset(days_, 0, sizeof(days_));
     sleepRecordCount_ = 0;
     memset(sleepRecords_, 0, sizeof(sleepRecords_));
+    deepRecordCount_ = 0;
+    memset(deepRecords_, 0, sizeof(deepRecords_));
     sampleHead_ = 0;
     sampleCount_ = 0;
     saveToNvs();
     saveSleepToNvs();
+    saveDeepToNvs();
 
     PowerStatus ps = power_.readStatus();
     DateTime dt = clock_.now();
@@ -489,5 +591,11 @@ bool BatteryLogger::getSample(int index, BatterySample& out) const {
 bool BatteryLogger::getSleepRecord(int index, SleepDrainRecord& out) const {
     if (index < 0 || index >= sleepRecordCount_) return false;
     out = sleepRecords_[index];
+    return true;
+}
+
+bool BatteryLogger::getDeepRecord(int index, DeepSleepRecord& out) const {
+    if (index < 0 || index >= deepRecordCount_) return false;
+    out = deepRecords_[index];
     return true;
 }

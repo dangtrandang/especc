@@ -27,6 +27,10 @@ struct DeepSleepBootInfo {
     uint32_t       powerOffCount  = 0;
     PowerOffReason lastReason     = PowerOffReason::NONE;
     bool           wasOnBattery   = false;
+    int8_t         sleepPct       = -1;
+    uint16_t       sleepMv        = 0;
+    int64_t        sleepEpoch     = 0;
+    int64_t        wakeEpoch      = 0;
 };
 
 class DeepSleepManager {
@@ -42,7 +46,9 @@ public:
     // Final stage of Deep Sleep Power Off (never returns on ESP32-S3 hardware).
     // Assumes all network services, tasks, peripherals, SPI/I2C lines, and sensors
     // have already been shut down safely by the caller.
-    [[noreturn]] static void enterDeepSleep(PowerOffReason reason, bool onBattery);
+    [[noreturn]] static void enterDeepSleep(PowerOffReason reason, bool onBattery,
+                                            int8_t sleepPct = -1, uint16_t sleepMv = 0,
+                                            int64_t sleepEpoch = 0);
 
     static const char* wakeKindLabel(BootWakeKind kind);
     static const char* reasonLabel(PowerOffReason reason);

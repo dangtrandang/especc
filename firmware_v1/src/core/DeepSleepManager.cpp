@@ -5,10 +5,11 @@
 #include <driver/gpio.h>
 #include <driver/rtc_io.h>
 #include <string.h>
+#include <time.h>
 
 namespace {
     constexpr uint32_t JOURNAL_MAGIC    = 0x44535031UL; // 'DSP1'
-    constexpr uint16_t JOURNAL_VERSION  = 1;
+    constexpr uint16_t JOURNAL_VERSION  = 2;
     constexpr uint32_t HOLD_OWNER_MAGIC = 0x484F4C44UL; // 'HOLD'
 
     // Independent tiny ownership bank (Muse pattern): survives even a torn main journal
@@ -25,7 +26,11 @@ namespace {
         uint32_t powerOffCount;
         uint8_t  reason;
         uint8_t  wasOnBattery;
-        uint16_t reserved;
+        int8_t   sleepPct;
+        uint8_t  reserved;
+        uint16_t sleepMv;
+        uint16_t reserved2;
+        int64_t  sleepEpoch;
     };
 
     RTC_NOINIT_ATTR RtcHoldOwner       s_holdOwner;
@@ -73,7 +78,8 @@ namespace {
         return j.checksum == computeJournalChecksum(j);
     }
 
-    void saveJournal(uint32_t count, PowerOffReason reason, bool onBattery) {
+    void saveJournal(uint32_t count, PowerOffReason reason, bool onBattery,
+                     int8_t sleepPct, uint16_t sleepMv, int64_t sleepEpoch) {
         // Torn-write protection: invalidate magic first, write magic last
         s_journal.magic = 0;
         __sync_synchronize();
@@ -85,6 +91,9 @@ namespace {
         next.powerOffCount = count;
         next.reason        = static_cast<uint8_t>(reason);
         next.wasOnBattery  = onBattery ? 1 : 0;
+        next.sleepPct      = sleepPct;
+        next.sleepMv       = sleepMv;
+        next.sleepEpoch    = sleepEpoch;
         next.checksum      = computeJournalChecksum(next);
 
         s_journal.version       = next.version;
@@ -93,7 +102,11 @@ namespace {
         s_journal.powerOffCount = next.powerOffCount;
         s_journal.reason        = next.reason;
         s_journal.wasOnBattery  = next.wasOnBattery;
+        s_journal.sleepPct      = next.sleepPct;
         s_journal.reserved      = 0;
+        s_journal.sleepMv       = next.sleepMv;
+        s_journal.reserved2     = 0;
+        s_journal.sleepEpoch    = next.sleepEpoch;
         __sync_synchronize();
 
         s_journal.magic = JOURNAL_MAGIC;
@@ -157,11 +170,16 @@ DeepSleepBootInfo DeepSleepManager::earlyBootRecovery() {
         info.holdsReleased = true;
     }
 
+    info.wakeEpoch = static_cast<int64_t>(time(nullptr));
+
     if (validateJournal(s_journal)) {
         info.journalValid  = true;
         info.powerOffCount = s_journal.powerOffCount;
         info.lastReason    = static_cast<PowerOffReason>(s_journal.reason);
         info.wasOnBattery  = (s_journal.wasOnBattery != 0);
+        info.sleepPct      = s_journal.sleepPct;
+        info.sleepMv       = s_journal.sleepMv;
+        info.sleepEpoch    = s_journal.sleepEpoch;
     }
 
     if (rst == ESP_RST_DEEPSLEEP) {
@@ -189,13 +207,15 @@ DeepSleepBootInfo DeepSleepManager::earlyBootRecovery() {
     return info;
 }
 
-[[noreturn]] void DeepSleepManager::enterDeepSleep(PowerOffReason reason, bool onBattery) {
+[[noreturn]] void DeepSleepManager::enterDeepSleep(PowerOffReason reason, bool onBattery,
+                                                   int8_t sleepPct, uint16_t sleepMv,
+                                                   int64_t sleepEpoch) {
     // 1. Ensure user has released ENC_SW (GPIO16) before arming EXT1 ANY_LOW wake
     waitButtonReleased(150, 5000);
 
     // 2. Commit RTC journal and fenced pad-ownership marker BEFORE holding pads
     uint32_t nextCount = validateJournal(s_journal) ? (s_journal.powerOffCount + 1) : 1;
-    saveJournal(nextCount, reason, onBattery);
+    saveJournal(nextCount, reason, onBattery, sleepPct, sleepMv, sleepEpoch);
     markHoldOwner();
 
     // 3. Park & hold RTC output pads LOW to prevent back-power and motor activation

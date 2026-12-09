@@ -311,6 +311,28 @@ void WebManager::handleBattery() {
         }
     }
 
+    JsonArray deepArr = doc["deepLogs"].to<JsonArray>();
+    int deepCnt = batLog_.deepRecordCount();
+    for (int i = 0; i < deepCnt; ++i) {
+        DeepSleepRecord dr;
+        if (batLog_.getDeepRecord(i, dr)) {
+            JsonObject o = deepArr.add<JsonObject>();
+            snprintf(tBuf, sizeof(tBuf), "%02u/%02u", dr.day, dr.month);
+            o["date"]        = tBuf;
+            char wk[8];
+            snprintf(wk, sizeof(wk), "%02u:%02u", dr.wakeHour, dr.wakeMin);
+            o["wake"]        = wk;
+            o["durationSec"] = dr.durationSec;
+            o["startPct"]    = dr.startPct;
+            o["endPct"]      = dr.endPct;
+            o["startMv"]     = dr.startMv;
+            o["endMv"]       = dr.endMv;
+            o["deltaMv"]     = dr.deltaMv;
+            o["wokeOnUsb"]   = (dr.wokeOnUsb != 0);
+            o["reason"]      = DeepSleepManager::reasonLabel(static_cast<PowerOffReason>(dr.reason));
+        }
+    }
+
     String out;
     serializeJson(doc, out);
     server_.send(200, "application/json", out);
