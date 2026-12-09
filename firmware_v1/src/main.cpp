@@ -72,6 +72,7 @@ static void executePowerOffDeepSleep(PowerOffReason reason) {
     petApp.prepareForDeepSleep();
 
     // 3. Shut down Wi-Fi and BLE completely (preserves NVS credentials)
+    wifiMgr.stopSetupAp(false);
     WiFi.disconnect(true, false);
     WiFi.mode(WIFI_OFF);
     bleMgr.shutdownForDeepSleep();
@@ -90,6 +91,7 @@ static void printCliHelp() {
     Serial.println("--- Serial CLI Commands (Stage 4) ---");
     Serial.println("  wifi set <ssid>|<pass>  : Save Wi-Fi credentials to NVS & connect");
     Serial.println("  wifi on | off | status  : Control/inspect Wi-Fi & NTP");
+    Serial.println("  wifi ap                 : Toggle 5-min Setup AP (TS-ESP32-S3-Setup / 192.168.4.1)");
     Serial.println("  wifi nap <sec>          : Set Wi-Fi Nap timeout (0=OFF, default 120s)");
     Serial.println("  ntp sync                : Trigger NTP sync");
     Serial.println("  ble on | off | status   : Control/inspect BLE");
@@ -151,6 +153,13 @@ static void handleCliCommand(String cmd) {
         settings.get().wifiNapTimeoutSec = static_cast<uint16_t>(sec);
         settings.save();
         Serial.printf("[WIFI] Wi-Fi Nap timeout set to %us (0=OFF)\n", static_cast<unsigned>(sec));
+        ui.forceRedraw();
+    } else if (cmd.equalsIgnoreCase("wifi ap")) {
+        if (wifiMgr.isApSetupActive()) {
+            wifiMgr.stopSetupAp(true);
+        } else {
+            wifiMgr.startSetupAp(WiFiManager::SETUP_AP_TIMEOUT_MS);
+        }
         ui.forceRedraw();
     } else if (cmd.equalsIgnoreCase("wifi status")) {
         DateTime dt = clockMgr.now();
@@ -400,7 +409,7 @@ void loop() {
     ui.update();
     power.syncSystemState(display.isAsleep(), display.isDimmed());
     wifiMgr.setPowerSave(power.isBatteryMode(), display.isAsleep());
-    bool netBusy = power.allowRemoteServices() || haMgr.isBusy();
+    bool netBusy = power.allowRemoteServices() || haMgr.isBusy() || wifiMgr.isApSetupActive();
     wifiMgr.updateNapPolicy(power.isBatteryMode(), display.isAsleep(), netBusy);
     bool allowLightSleep = power.isBatteryMode() &&
                            display.isAsleep() &&
@@ -411,6 +420,7 @@ void loop() {
                            !sensors.isBmpActive() &&
                            !sensors.isQmiActive() &&
                            !wifiMgr.isWakingFromNap() &&
+                           !wifiMgr.isApSetupActive() &&
                            (wifiMgr.state() != WiFiState::CONNECTING) &&
                            input.isIdleForLightSleep();
     if (allowLightSleep) {
@@ -441,7 +451,8 @@ void loop() {
                    webMgr.isRunning() ||
                    haMgr.isBusy() ||
                    haptic.isActive() ||
-                   wifiMgr.isWakingFromNap();
+                   wifiMgr.isWakingFromNap() ||
+                   wifiMgr.isApSetupActive();
     if (adsMinutes == 0 || adsVeto) {
         autoDeepSleepSinceMs = 0;
     } else {

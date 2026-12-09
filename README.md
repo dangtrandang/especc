@@ -79,6 +79,7 @@ Tất cả thông tin nhạy cảm (mật khẩu Wi-Fi, URL & Long-Lived Access 
 | `help` | Hiển thị danh sách lệnh |
 | `wifi set <ssid>\|<pass>` | Lưu SSID/Password (hỗ trợ SSID có dấu cách) vào NVS và kết nối |
 | `wifi on` / `wifi off` / `wifi status` | Bật/tắt và xem trạng thái Wi-Fi, IP, RSSI, NTP |
+| `wifi ap` | Bật/tắt nhanh chế độ Phát Wi-Fi cấu hình (`TS-ESP32-S3-Setup`, `192.168.4.1`, 5 phút) |
 | `wifi nap <sec>` | Đặt thời gian chờ vào Wi-Fi Nap khi chạy pin + tắt màn (`0 = TẮT`, mặc định `120s`) |
 | `ntp sync` | Kích hoạt đồng bộ giờ NTP (GMT+7) |
 | `ble on` / `ble off` / `ble status` | Bật/tắt và xem trạng thái BLE (`TS-ESP32-S3`) |
@@ -263,3 +264,15 @@ Tất cả thông tin nhạy cảm (mật khẩu Wi-Fi, URL & Long-Lived Access 
     * Phát hiện & sửa triệt để lỗi `Auto Deep Sleep` tự wake ngay lập tức do FreeRTOS Tickless Idle kích hoạt lại `ESP_SLEEP_WAKEUP_TIMER` trong `delay(20)` khi `noLightSleepLock_` còn đang nhả: khóa ngay `power.setLightSleepAllowed(false)` + `input.disarmLightSleepWakeup()` đầu `executePowerOffDeepSleep()` và đưa `esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL)` + `esp_sleep_enable_ext1_wakeup_io()` xuống **sau** `Serial.flush(); delay(20);` ngay trước `esp_deep_sleep_start()`.
     * Mở rộng Auto Deep Sleep thêm mốc **`30 phút`** (`Tắt / 30 phút / 1 giờ / 2 giờ / 6 giờ`, key `"ads_min"` tự migrate từ `"ads_hr"`), bổ sung bảo vệ **`LOW_BATTERY`** (pin `≤ 5%` liên tục 3 phút trên pin tự vào Deep Sleep), và đã xác nhận nạp **OTA Wi-Fi (`POST /api/ota`) PASS** (`autoDeepSleepMinutes=60`, `lightSleep=True`, `ble=OK`).
   * **Tài nguyên hiện tại (`min_spiffs.csv`):** `ts_esp32s3_fw_v1_idf` Flash `88.2%` (`1,734 KB / 1,966 KB`), RAM `29.8%`; fallback `ts_esp32s3_fw_v1` biên dịch sạch (`Flash 87.3%`, `RAM 29.7%`).
+
+### 6.18. Chế độ Phát Wi-Fi cấu hình (Setup AP) & Lưu nhiều mạng Wi-Fi (5 mạng NVS)
+* **Màn hình riêng ngay ngoài `Menu nhanh → Phát Wi-Fi (AP)` ([UIManager.cpp](firmware_v1/src/ui/UIManager.cpp)):**
+  * Nằm ngang hàng với `Kết nối Wi-Fi & BLE` để thao tác nhanh khi ra ngoài không có Wi-Fi quen; hiển thị đầy đủ tên sóng **`TS-ESP32-S3-Setup`** (mạng mở), địa chỉ Web **`http://192.168.4.1`**, bộ đếm ngược **5 phút**, số thiết bị đang kết nối (`WiFi.softAPgetStationNum()`) và nút Enter bật/tắt trực tiếp.
+* **Cơ chế SoftAP ổn định & Quét mạng tức thì ([WiFiManager.cpp](firmware_v1/src/net/WiFiManager.cpp), [WebManager.cpp](firmware_v1/src/net/WebManager.cpp)):**
+  * Khi bật AP: chủ động tắt `autoReconnect` và gọi `WiFi.disconnect(false, false)` (tạm ngắt router cũ mà **không** xóa NVS và **không** hủy `STA netif` gây crash mDNS/ArduinoOTA), **quét sẵn mạng 2.4GHz (`pre-scan`) trước khi mở SoftAP** trên kênh `6` (`WIFI_AP_STA`) để bấm **Quét mạng 2.4GHz** trên `http://192.168.4.1` trả kết quả ngay lập tức không bị rớt TCP.
+  * Tự động mở Web Server khi ở chế độ AP (kể cả lúc đang chạy pin), chặn Wi-Fi Nap / Light Sleep / Auto Deep Sleep trong lúc phát AP, và tự tắt AP để nối sang Wi-Fi mới ngay sau khi bấm **Lưu & Kết nối** (hoặc tự tắt & nối lại Wi-Fi cũ sau 5 phút).
+* **Lưu tối đa 5 mạng Wi-Fi trong NVS ([SettingsManager.cpp](firmware_v1/src/core/SettingsManager.cpp), [web_index.html](firmware_v1/src/net/web_index.html)):**
+  * Lưu danh sách `5` cặp SSID/Password (`w_cnt`, `ws0..ws4`, `wp0..wp4` trong NVS, tự động giữ lại mạng hiện có). Khi nạp mạng mới không ghi đè mất mạng cũ.
+  * Khi khởi động hoặc thức dậy từ Wi-Fi Nap, ưu tiên nối slot 1 trước (`12s` timeout); nếu không có sóng sẽ tự xoay vòng sang các mạng đã lưu còn lại rồi tự đẩy mạng nối thành công lên ưu tiên 1 (hết danh sách mới vào backoff tiết kiệm pin).
+  * Web Dashboard (tab **Cài đặt**) hiển thị badge **`Chế độ AP`** khi đang phát AP và danh sách **Wi-Fi đã lưu (`X/5`)** (ẩn mật khẩu) kèm nút **Nối** nhanh và **Xóa** từng mạng.
+  * **Tài nguyên hiện tại (`min_spiffs.csv`):** `ts_esp32s3_fw_v1_idf` Flash `88.8%` (`1,746 KB / 1,966 KB`), RAM `30.3%`; fallback `ts_esp32s3_fw_v1` biên dịch sạch (`Flash 87.9%`, `RAM 30.2%`).

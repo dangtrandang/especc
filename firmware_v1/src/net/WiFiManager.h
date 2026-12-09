@@ -10,7 +10,8 @@ enum class WiFiState : uint8_t {
     CONNECTING,
     CONNECTED,
     FAILED,
-    NAPPING
+    NAPPING,
+    AP_SETUP
 };
 
 struct WiFiScanItem {
@@ -24,6 +25,8 @@ struct WiFiScanItem {
 class WiFiManager {
 public:
     static constexpr int MAX_SCAN_RESULTS = 20;
+    static constexpr const char* SETUP_AP_SSID = "TS-ESP32-S3-Setup";
+    static constexpr uint32_t SETUP_AP_TIMEOUT_MS = 300000UL; // 5 minutes
 
     WiFiManager(SettingsManager& settings, ClockManager& clock);
 
@@ -35,10 +38,16 @@ public:
     void updateNapPolicy(bool batteryMode, bool screenAsleep, bool networkBusy);
     void wakeFromNap();
     void resetRetryBackoff();
+    void startSetupAp(uint32_t durationMs = SETUP_AP_TIMEOUT_MS);
+    void stopSetupAp(bool reconnectSta = true);
 
     WiFiState state() const { return state_; }
     bool isConnected() const { return state_ == WiFiState::CONNECTED; }
     bool isNapping() const { return state_ == WiFiState::NAPPING; }
+    bool isApSetupActive() const { return apSetupActive_; }
+    uint32_t apSetupRemainingSec() const;
+    String apIpString() const;
+    uint8_t apClientCount() const;
     bool isWakingFromNap() const;
     bool isNtpSynced() const { return ntpSaved_; }
     String ipString() const;
@@ -51,6 +60,8 @@ public:
 
 private:
     void startConnect();
+    void startConnectSlot(uint8_t slotIndex);
+    int  collectScanResults(int rawCount, WiFiScanItem* out, int maxItems);
 
     SettingsManager& settings_;
     ClockManager&    clock_;
@@ -65,9 +76,15 @@ private:
     bool      batteryMode_        = false;
     bool      deepModemSleep_     = false;
     bool      wakingFromNap_      = false;
+    bool      apSetupActive_      = false;
+    uint32_t  apSetupUntilMs_     = 0;
+    WiFiScanItem apScanCache_[MAX_SCAN_RESULTS] = {};
+    int       apScanCacheCount_   = 0;
+    uint8_t   activeCredIndex_    = 0;
+    uint8_t   triedInCycle_       = 0;
     uint8_t   retryCount_         = 0;
 
-    static constexpr uint32_t CONNECT_TIMEOUT_MS = 15000;
+    static constexpr uint32_t CONNECT_TIMEOUT_MS = 12000;
     static constexpr uint32_t RETRY_INTERVAL_MS  = 15000;
     static constexpr uint32_t NAP_WAKE_GRACE_MS  = 8000;
 };

@@ -13,6 +13,13 @@ void WiFiManager::begin() {
 void WiFiManager::applyEnabled(bool enabled) {
     napEligibleSinceMs_ = 0;
     wakingFromNap_ = false;
+    if (apSetupActive_) {
+        apSetupActive_ = false;
+        apSetupUntilMs_ = 0;
+        WiFi.softAPdisconnect(true);
+        WiFi.setAutoReconnect(true);
+        Serial.println("[WIFI] Setup AP stopped (switching mode).");
+    }
     if (!enabled) {
         WiFi.disconnect(true, false);
         WiFi.mode(WIFI_OFF);
@@ -43,7 +50,8 @@ void WiFiManager::setPowerSave(bool batteryMode, bool screenAsleep) {
     bool wantMaxModem = (batteryMode && screenAsleep);
     if (wantMaxModem == deepModemSleep_) return;
     deepModemSleep_ = wantMaxModem;
-    if (state_ != WiFiState::OFF && state_ != WiFiState::NO_SSID && state_ != WiFiState::NAPPING) {
+    if (state_ != WiFiState::OFF && state_ != WiFiState::NO_SSID &&
+        state_ != WiFiState::NAPPING && state_ != WiFiState::AP_SETUP) {
         WiFi.setSleep(deepModemSleep_ ? WIFI_PS_MAX_MODEM : WIFI_PS_MIN_MODEM);
         Serial.printf("[WIFI] Power save -> %s\n", deepModemSleep_ ? "MAX_MODEM" : "MIN_MODEM");
     }
@@ -73,6 +81,10 @@ void WiFiManager::wakeFromNap() {
 }
 
 void WiFiManager::updateNapPolicy(bool batteryMode, bool screenAsleep, bool networkBusy) {
+    if (apSetupActive_) {
+        napEligibleSinceMs_ = 0;
+        return;
+    }
     const AppSettings& cfg = settings_.get();
     bool napAllowed = batteryMode && screenAsleep && !networkBusy &&
                       cfg.wifiEnabled && (cfg.wifiNapTimeoutSec > 0);
@@ -112,22 +124,117 @@ void WiFiManager::resetRetryBackoff() {
     retryCount_ = 0;
 }
 
+void WiFiManager::startSetupAp(uint32_t durationMs) {
+    napEligibleSinceMs_ = 0;
+    wakingFromNap_ = false;
+    if (durationMs < 15000UL) durationMs = SETUP_AP_TIMEOUT_MS;
+
+    // Explicitly pause STA auto-reconnect & disconnect from current router (wifioff=false so
+    // we do NOT destroy the STA esp_netif while mDNS/ArduinoOTA is active, avoiding Core 0 panic).
+    WiFi.setAutoReconnect(false);
+    WiFi.disconnect(false, false);
+    delay(50);
+    WiFi.mode(WIFI_AP_STA);
+    WiFi.setSleep(WIFI_PS_NONE);
+
+    // Pre-scan 2.4GHz networks BEFORE starting SoftAP so /api/wifi/scan returns instantly
+    // without leaving the SoftAP channel and resetting the client's TCP socket.
+    apScanCacheCount_ = 0;
+    int preFound = WiFi.scanNetworks(false, false, false, 80);
+    apScanCacheCount_ = collectScanResults(preFound, apScanCache_, MAX_SCAN_RESULTS);
+    Serial.printf("[WIFI] Pre-scan for Setup AP found %d networks.\n", apScanCacheCount_);
+
+    bool ok = WiFi.softAP(SETUP_AP_SSID, nullptr, 6);
+    if (!ok) {
+        Serial.println("[WIFI] Failed to start Setup AP!");
+        apSetupActive_ = false;
+        apSetupUntilMs_ = 0;
+        WiFi.setAutoReconnect(true);
+        applyEnabled(settings_.get().wifiEnabled);
+        return;
+    }
+
+    apSetupActive_ = true;
+    apSetupUntilMs_ = millis() + durationMs;
+    state_ = WiFiState::AP_SETUP;
+    Serial.printf("[WIFI] Setup AP started: SSID='%s' IP=%s (timeout %lus)\n",
+                  SETUP_AP_SSID, WiFi.softAPIP().toString().c_str(),
+                  static_cast<unsigned long>(durationMs / 1000UL));
+}
+
+void WiFiManager::stopSetupAp(bool reconnectSta) {
+    if (!apSetupActive_) return;
+    apSetupActive_ = false;
+    apSetupUntilMs_ = 0;
+    WiFi.softAPdisconnect(true);
+    WiFi.setAutoReconnect(true);
+    Serial.println("[WIFI] Setup AP stopped.");
+    if (reconnectSta) {
+        applyEnabled(settings_.get().wifiEnabled);
+    } else {
+        WiFi.disconnect(true, false);
+        WiFi.mode(WIFI_OFF);
+        state_ = WiFiState::OFF;
+    }
+}
+
+uint32_t WiFiManager::apSetupRemainingSec() const {
+    if (!apSetupActive_) return 0;
+    int32_t diff = static_cast<int32_t>(apSetupUntilMs_ - millis());
+    if (diff <= 0) return 0;
+    return static_cast<uint32_t>((diff + 999) / 1000);
+}
+
+String WiFiManager::apIpString() const {
+    return apSetupActive_ ? WiFi.softAPIP().toString() : String("--");
+}
+
+uint8_t WiFiManager::apClientCount() const {
+    return apSetupActive_ ? static_cast<uint8_t>(WiFi.softAPgetStationNum()) : 0;
+}
+
 void WiFiManager::startConnect() {
+    if (!settings_.hasAnyWifi()) {
+        state_ = WiFiState::NO_SSID;
+        return;
+    }
+    activeCredIndex_ = 0;
+    triedInCycle_ = 1;
+    startConnectSlot(0);
+}
+
+void WiFiManager::startConnectSlot(uint8_t slotIndex) {
     const AppSettings& cfg = settings_.get();
-    if (cfg.wifiSsid[0] == '\0') {
+    const char* ssid = cfg.wifiSsid;
+    const char* pass = cfg.wifiPass;
+    uint8_t total = cfg.savedWifiCount;
+    if (total > 0 && slotIndex < total && cfg.savedWifis[slotIndex].ssid[0] != '\0') {
+        ssid = cfg.savedWifis[slotIndex].ssid;
+        pass = cfg.savedWifis[slotIndex].pass;
+    }
+    if (!ssid || ssid[0] == '\0') {
         state_ = WiFiState::NO_SSID;
         return;
     }
     WiFi.mode(WIFI_STA);
     WiFi.setSleep(deepModemSleep_ ? WIFI_PS_MAX_MODEM : WIFI_PS_MIN_MODEM);
-    WiFi.begin(cfg.wifiSsid, cfg.wifiPass);
+    WiFi.begin(ssid, pass);
     state_ = WiFiState::CONNECTING;
     connectStartMs_ = millis();
     ntpTriggered_ = false;
-    Serial.printf("[WIFI] Connecting to '%s'...\n", cfg.wifiSsid);
+    Serial.printf("[WIFI] Connecting to '%s' (slot %u/%u)...\n",
+                  ssid, static_cast<unsigned>(slotIndex + 1),
+                  static_cast<unsigned>(total > 0 ? total : 1));
 }
 
 void WiFiManager::update() {
+    if (apSetupActive_) {
+        if (static_cast<int32_t>(millis() - apSetupUntilMs_) >= 0) {
+            Serial.println("[WIFI] Setup AP timed out -> restoring Wi-Fi.");
+            stopSetupAp(true);
+        }
+        return;
+    }
     if (state_ == WiFiState::OFF || state_ == WiFiState::NO_SSID || state_ == WiFiState::NAPPING) return;
 
     wl_status_t wl = WiFi.status();
@@ -138,6 +245,14 @@ void WiFiManager::update() {
             state_ = WiFiState::CONNECTED;
             wakingFromNap_ = false;
             retryCount_ = 0;
+            triedInCycle_ = 0;
+            String actualSsid = WiFi.SSID();
+            if (actualSsid.length() > 0 && strcmp(actualSsid.c_str(), settings_.get().wifiSsid) != 0) {
+                if (settings_.selectSavedWifi(actualSsid.c_str())) {
+                    settings_.save();
+                    Serial.printf("[WIFI] Promoted '%s' as primary saved Wi-Fi.\n", actualSsid.c_str());
+                }
+            }
             Serial.printf("[WIFI] Connected! IP=%s RSSI=%ld dBm\n",
                           WiFi.localIP().toString().c_str(), static_cast<long>(WiFi.RSSI()));
         }
@@ -172,6 +287,15 @@ void WiFiManager::update() {
 
     if (state_ == WiFiState::CONNECTING) {
         if ((now - connectStartMs_) >= CONNECT_TIMEOUT_MS) {
+            uint8_t total = settings_.get().savedWifiCount;
+            if (total > 1 && triedInCycle_ < total) {
+                activeCredIndex_ = static_cast<uint8_t>((activeCredIndex_ + 1) % total);
+                triedInCycle_++;
+                Serial.printf("[WIFI] Connect timeout -> trying next saved network (%u/%u)...\n",
+                              static_cast<unsigned>(triedInCycle_), static_cast<unsigned>(total));
+                startConnectSlot(activeCredIndex_);
+                return;
+            }
             Serial.println("[WIFI] Connect timeout.");
             state_ = WiFiState::FAILED;
             wakingFromNap_ = false;
@@ -194,6 +318,9 @@ void WiFiManager::update() {
 }
 
 String WiFiManager::ipString() const {
+    if (apSetupActive_) {
+        return WiFi.softAPIP().toString();
+    }
     if (state_ == WiFiState::CONNECTED) {
         return WiFi.localIP().toString();
     }
@@ -223,21 +350,23 @@ const char* WiFiManager::stateShort() const {
         case WiFiState::CONNECTED:  return "OK";
         case WiFiState::FAILED:     return "ERR";
         case WiFiState::NAPPING:    return "NAP";
+        case WiFiState::AP_SETUP:   return "AP";
         default:                    return "OFF";
     }
 }
 
 const char* WiFiManager::powerSaveLabel() const {
+    if (state_ == WiFiState::AP_SETUP) return "AP_SETUP";
     if (state_ == WiFiState::NAPPING) return "NAP (OFF)";
     if (state_ == WiFiState::OFF || state_ == WiFiState::NO_SSID) return "OFF";
     return deepModemSleep_ ? "MAX_MODEM" : "MIN_MODEM";
 }
 
-int WiFiManager::scanNetworks(WiFiScanItem* out, int maxItems) {
-    if (!out || maxItems <= 0) return 0;
-
-    // ESP32-S3 radio scans 2.4GHz band (802.11 b/g/n)
-    int n = WiFi.scanNetworks(false, false, false, 120);
+int WiFiManager::collectScanResults(int n, WiFiScanItem* out, int maxItems) {
+    if (!out || maxItems <= 0) {
+        WiFi.scanDelete();
+        return 0;
+    }
     if (n <= 0) {
         WiFi.scanDelete();
         return 0;
@@ -300,4 +429,20 @@ int WiFiManager::scanNetworks(WiFiScanItem* out, int maxItems) {
     }
 
     return count;
+}
+
+int WiFiManager::scanNetworks(WiFiScanItem* out, int maxItems) {
+    if (!out || maxItems <= 0) return 0;
+
+    // In Setup AP mode, serve the pre-scanned cache immediately so the radio never leaves
+    // the SoftAP channel and resets the client's HTTP connection.
+    if (apSetupActive_ && apScanCacheCount_ > 0) {
+        int nCopy = (apScanCacheCount_ < maxItems) ? apScanCacheCount_ : maxItems;
+        memcpy(out, apScanCache_, sizeof(WiFiScanItem) * static_cast<size_t>(nCopy));
+        return nCopy;
+    }
+
+    // ESP32-S3 radio scans 2.4GHz band (802.11 b/g/n)
+    int n = WiFi.scanNetworks(false, false, false, apSetupActive_ ? 50 : 120);
+    return collectScanResults(n, out, maxItems);
 }

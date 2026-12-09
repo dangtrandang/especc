@@ -39,7 +39,33 @@ bool SettingsManager::begin() {
 
     String ssid = prefs.getString("w_ssid", "");
     String pass = prefs.getString("w_pass", "");
-    setWifiCredentials(ssid.c_str(), pass.c_str());
+
+    uint8_t cnt = prefs.getUChar("w_cnt", 0);
+    if (cnt > MAX_SAVED_WIFIS) cnt = MAX_SAVED_WIFIS;
+    settings_.savedWifiCount = 0;
+    for (uint8_t i = 0; i < cnt; ++i) {
+        char ks[8], kp[8];
+        snprintf(ks, sizeof(ks), "ws%u", static_cast<unsigned>(i));
+        snprintf(kp, sizeof(kp), "wp%u", static_cast<unsigned>(i));
+        String s = prefs.getString(ks, "");
+        String p = prefs.getString(kp, "");
+        if (s.length() > 0 && settings_.savedWifiCount < MAX_SAVED_WIFIS) {
+            SavedWifiCred& slot = settings_.savedWifis[settings_.savedWifiCount++];
+            strncpy(slot.ssid, s.c_str(), sizeof(slot.ssid) - 1);
+            slot.ssid[sizeof(slot.ssid) - 1] = '\0';
+            strncpy(slot.pass, p.c_str(), sizeof(slot.pass) - 1);
+            slot.pass[sizeof(slot.pass) - 1] = '\0';
+        }
+    }
+
+    if (ssid.length() > 0) {
+        setWifiCredentials(ssid.c_str(), pass.c_str());
+    } else if (settings_.savedWifiCount > 0) {
+        strncpy(settings_.wifiSsid, settings_.savedWifis[0].ssid, sizeof(settings_.wifiSsid) - 1);
+        settings_.wifiSsid[sizeof(settings_.wifiSsid) - 1] = '\0';
+        strncpy(settings_.wifiPass, settings_.savedWifis[0].pass, sizeof(settings_.wifiPass) - 1);
+        settings_.wifiPass[sizeof(settings_.wifiPass) - 1] = '\0';
+    }
 
     String haUrl = prefs.getString("ha_url", "");
     String haTok = prefs.getString("ha_tok", "");
@@ -103,6 +129,19 @@ bool SettingsManager::save() {
     prefs.putUShort("bat_mah", settings_.batteryCapacityMah);
     prefs.putString("w_ssid",  settings_.wifiSsid);
     prefs.putString("w_pass",  settings_.wifiPass);
+    prefs.putUChar("w_cnt",    settings_.savedWifiCount);
+    for (uint8_t i = 0; i < MAX_SAVED_WIFIS; ++i) {
+        char ks[8], kp[8];
+        snprintf(ks, sizeof(ks), "ws%u", static_cast<unsigned>(i));
+        snprintf(kp, sizeof(kp), "wp%u", static_cast<unsigned>(i));
+        if (i < settings_.savedWifiCount) {
+            prefs.putString(ks, settings_.savedWifis[i].ssid);
+            prefs.putString(kp, settings_.savedWifis[i].pass);
+        } else {
+            prefs.remove(ks);
+            prefs.remove(kp);
+        }
+    }
     prefs.putString("ha_url",  settings_.haUrl);
     prefs.putString("ha_tok",  settings_.haToken);
 
@@ -123,6 +162,84 @@ void SettingsManager::setWifiCredentials(const char* ssid, const char* pass) {
     settings_.wifiSsid[sizeof(settings_.wifiSsid) - 1] = '\0';
     strncpy(settings_.wifiPass, pass, sizeof(settings_.wifiPass) - 1);
     settings_.wifiPass[sizeof(settings_.wifiPass) - 1] = '\0';
+
+    if (settings_.wifiSsid[0] == '\0') return;
+
+    // Upsert into savedWifis[] and promote to slot 0 (most recently used)
+    int found = -1;
+    for (uint8_t i = 0; i < settings_.savedWifiCount; ++i) {
+        if (strcmp(settings_.savedWifis[i].ssid, settings_.wifiSsid) == 0) {
+            found = i;
+            break;
+        }
+    }
+
+    SavedWifiCred entry;
+    strncpy(entry.ssid, settings_.wifiSsid, sizeof(entry.ssid) - 1);
+    entry.ssid[sizeof(entry.ssid) - 1] = '\0';
+    strncpy(entry.pass, settings_.wifiPass, sizeof(entry.pass) - 1);
+    entry.pass[sizeof(entry.pass) - 1] = '\0';
+
+    if (found >= 0) {
+        for (int i = found; i > 0; --i) {
+            settings_.savedWifis[i] = settings_.savedWifis[i - 1];
+        }
+        settings_.savedWifis[0] = entry;
+    } else {
+        uint8_t limit = (settings_.savedWifiCount < MAX_SAVED_WIFIS)
+                            ? settings_.savedWifiCount
+                            : (MAX_SAVED_WIFIS - 1);
+        for (int i = static_cast<int>(limit); i > 0; --i) {
+            settings_.savedWifis[i] = settings_.savedWifis[i - 1];
+        }
+        settings_.savedWifis[0] = entry;
+        if (settings_.savedWifiCount < MAX_SAVED_WIFIS) {
+            settings_.savedWifiCount++;
+        }
+    }
+}
+
+bool SettingsManager::selectSavedWifi(const char* ssid) {
+    if (!ssid || ssid[0] == '\0') return false;
+    for (uint8_t i = 0; i < settings_.savedWifiCount; ++i) {
+        if (strcmp(settings_.savedWifis[i].ssid, ssid) == 0) {
+            SavedWifiCred chosen = settings_.savedWifis[i];
+            setWifiCredentials(chosen.ssid, chosen.pass);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool SettingsManager::removeSavedWifi(const char* ssid) {
+    if (!ssid || ssid[0] == '\0') return false;
+    int found = -1;
+    for (uint8_t i = 0; i < settings_.savedWifiCount; ++i) {
+        if (strcmp(settings_.savedWifis[i].ssid, ssid) == 0) {
+            found = i;
+            break;
+        }
+    }
+    if (found < 0) return false;
+
+    for (uint8_t i = static_cast<uint8_t>(found); i + 1 < settings_.savedWifiCount; ++i) {
+        settings_.savedWifis[i] = settings_.savedWifis[i + 1];
+    }
+    settings_.savedWifiCount--;
+    memset(&settings_.savedWifis[settings_.savedWifiCount], 0, sizeof(SavedWifiCred));
+
+    if (strcmp(settings_.wifiSsid, ssid) == 0) {
+        if (settings_.savedWifiCount > 0) {
+            strncpy(settings_.wifiSsid, settings_.savedWifis[0].ssid, sizeof(settings_.wifiSsid) - 1);
+            settings_.wifiSsid[sizeof(settings_.wifiSsid) - 1] = '\0';
+            strncpy(settings_.wifiPass, settings_.savedWifis[0].pass, sizeof(settings_.wifiPass) - 1);
+            settings_.wifiPass[sizeof(settings_.wifiPass) - 1] = '\0';
+        } else {
+            settings_.wifiSsid[0] = '\0';
+            settings_.wifiPass[0] = '\0';
+        }
+    }
+    return true;
 }
 
 void SettingsManager::setHaUrl(const char* url) {

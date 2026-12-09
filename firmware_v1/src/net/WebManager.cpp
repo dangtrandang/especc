@@ -56,13 +56,14 @@ void WebManager::registerRoutes() {
 }
 
 void WebManager::update() {
-    bool shouldRun = wifi_.isConnected() && power_.allowRemoteServices();
+    bool shouldRun = (wifi_.isConnected() && power_.allowRemoteServices()) || wifi_.isApSetupActive();
     if (shouldRun) {
         if (!running_) {
             server_.begin();
             running_ = true;
             Serial.printf("[WEB] Dashboard + OTA running at http://%s/ (%s)\n",
-                          wifi_.ipString().c_str(), power_.modeLabel());
+                          wifi_.ipString().c_str(),
+                          wifi_.isApSetupActive() ? "AP_SETUP" : power_.modeLabel());
         }
         server_.handleClient();
     } else if (running_) {
@@ -148,12 +149,21 @@ void WebManager::handleStatus() {
     String curSsid = wifi_.connectedSsid();
     doc["wifi"]["connected"] = wifi_.isConnected();
     doc["wifi"]["napping"]   = wifi_.isNapping();
+    doc["wifi"]["apSetup"]   = wifi_.isApSetupActive();
+    doc["wifi"]["apSsid"]    = WiFiManager::SETUP_AP_SSID;
+    doc["wifi"]["apRemSec"]  = wifi_.apSetupRemainingSec();
     doc["wifi"]["state"]     = wifi_.stateShort();
     doc["wifi"]["ssid"]      = curSsid.length() ? curSsid : String(cfg.wifiSsid);
     doc["wifi"]["savedSsid"] = cfg.wifiSsid;
     doc["wifi"]["ip"]        = wifi_.ipString();
     doc["wifi"]["rssi"]      = wifi_.rssi();
     doc["wifi"]["channel"]   = wifi_.channel();
+    JsonArray savedWifisArr  = doc["wifi"]["saved"].to<JsonArray>();
+    for (uint8_t i = 0; i < cfg.savedWifiCount; ++i) {
+        if (cfg.savedWifis[i].ssid[0] != '\0') {
+            savedWifisArr.add(cfg.savedWifis[i].ssid);
+        }
+    }
 
     doc["display"]["brightness"] = cfg.brightness;
     doc["display"]["rotation"]   = cfg.screenRotation;
@@ -526,6 +536,26 @@ void WebManager::handleWifi() {
     if (doc["ntp"] | false) {
         if (wifi_.isConnected()) clock_.startNtpSync(7 * 3600);
     }
+    if (doc["deleteSsid"].is<const char*>()) {
+        const char* del = doc["deleteSsid"].as<const char*>();
+        bool removed = settings_.removeSavedWifi(del);
+        if (removed) settings_.save();
+        server_.send(200, "application/json", removed ? "{\"ok\":true}" : "{\"ok\":false}");
+        return;
+    }
+    if (doc["connectSsid"].is<const char*>()) {
+        const char* target = doc["connectSsid"].as<const char*>();
+        if (settings_.selectSavedWifi(target)) {
+            settings_.get().wifiEnabled = true;
+            settings_.save();
+            server_.send(200, "application/json", "{\"ok\":true}");
+            delay(250);
+            wifi_.applyEnabled(true);
+            return;
+        }
+        server_.send(404, "application/json", "{\"ok\":false}");
+        return;
+    }
     if (doc["ssid"].is<const char*>()) {
         const char* ssid = doc["ssid"].as<const char*>();
         const char* pass = doc["pass"] | "";
@@ -534,7 +564,7 @@ void WebManager::handleWifi() {
             settings_.get().wifiEnabled = true;
             settings_.save();
             server_.send(200, "application/json", "{\"ok\":true}");
-            delay(150);
+            delay(250);
             wifi_.applyEnabled(true);
             return;
         }

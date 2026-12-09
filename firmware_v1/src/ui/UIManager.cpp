@@ -212,6 +212,9 @@ void UIManager::handleInput(InputEvent ev) {
         case ScreenId::CONNECT:
             handleConnectInput(ev);
             break;
+        case ScreenId::WIFI_AP_SETUP:
+            handleWifiApSetupInput(ev);
+            break;
         case ScreenId::SETTINGS:
             handleSettingsInput(ev);
             break;
@@ -291,6 +294,10 @@ void UIManager::update() {
         }
     } else if (screen_ == ScreenId::SENSORS) {
         if (sensors_.consumeDataUpdated()) {
+            dirty_ = true;
+        }
+    } else if (screen_ == ScreenId::WIFI_AP_SETUP) {
+        if ((now - lastPeriodicDrawMs_) >= 1000) {
             dirty_ = true;
         }
     } else if (screen_ == ScreenId::CONNECT || screen_ == ScreenId::BATTERY_INFO) {
@@ -495,10 +502,13 @@ void UIManager::handleMenuInput(InputEvent ev) {
                 screen_ = ScreenId::CONNECT;
                 break;
             case 3:
+                screen_ = ScreenId::WIFI_AP_SETUP;
+                break;
+            case 4:
                 sysPowerPage_ = 0;
                 screen_ = ScreenId::BATTERY_INFO;
                 break;
-            case 4:
+            case 5:
                 settingsIndex_ = 0;
                 settingsScroll_ = 0;
                 settingsEditing_ = false;
@@ -539,13 +549,31 @@ void UIManager::handleConnectInput(InputEvent ev) {
     } else if (ev == InputEvent::PRESS) {
         AppSettings& cfg = settings_.get();
         if (connectSel_ == 0) {
-            cfg.wifiEnabled = !cfg.wifiEnabled;
-            settings_.save();
-            wifi_.applyEnabled(cfg.wifiEnabled);
+            if (wifi_.isApSetupActive()) {
+                wifi_.stopSetupAp(true);
+            } else {
+                cfg.wifiEnabled = !cfg.wifiEnabled;
+                settings_.save();
+                wifi_.applyEnabled(cfg.wifiEnabled);
+            }
         } else {
             cfg.bleEnabled = !cfg.bleEnabled;
             settings_.save();
             ble_.setEnabled(cfg.bleEnabled);
+        }
+        haptic_.confirm();
+    } else if (ev == InputEvent::LONG_PRESS) {
+        screen_ = ScreenId::MENU;
+        haptic_.click();
+    }
+}
+
+void UIManager::handleWifiApSetupInput(InputEvent ev) {
+    if (ev == InputEvent::PRESS) {
+        if (wifi_.isApSetupActive()) {
+            wifi_.stopSetupAp(true);
+        } else {
+            wifi_.startSetupAp(WiFiManager::SETUP_AP_TIMEOUT_MS);
         }
         haptic_.confirm();
     } else if (ev == InputEvent::LONG_PRESS) {
@@ -801,6 +829,7 @@ void UIManager::render() {
         case ScreenId::MENU:            drawMenu(s);           break;
         case ScreenId::SENSORS:         drawSensors(s);        break;
         case ScreenId::CONNECT:         drawConnect(s);        break;
+        case ScreenId::WIFI_AP_SETUP:   drawWifiApSetup(s);    break;
         case ScreenId::SETTINGS:        drawSettings(s);       break;
         case ScreenId::CLOCK_SET:       drawClockSet(s);       break;
         case ScreenId::BATTERY_INFO:    drawBatteryInfo(s);    break;
@@ -1369,6 +1398,7 @@ void UIManager::drawMenu(TFT_eSprite& s) {
         "Tải lại thiết bị HA",
         "Cảm biến chi tiết",
         "Kết nối Wi-Fi & BLE",
+        "Phát Wi-Fi (AP)",
         "Hệ thống & Pin",
         "Cài đặt hệ thống"
     };
@@ -1384,7 +1414,11 @@ void UIManager::drawMenu(TFT_eSprite& s) {
         s.setTextDatum(ML_DATUM);
         s.setTextColor(TFT_WHITE, bg, false);
         s.drawString(ITEMS[idx], 14, y + 12);
-        if (sel) {
+        if (idx == 3 && wifi_.isApSetupActive()) {
+            s.setTextDatum(MR_DATUM);
+            s.setTextColor(TFT_YELLOW, bg, false);
+            s.drawString(sel ? "ĐANG PHÁT →" : "ĐANG PHÁT", DisplayDriver::WIDTH - 12, y + 12);
+        } else if (sel) {
             s.setTextDatum(MR_DATUM);
             s.setTextColor(TFT_YELLOW, bg, false);
             s.drawString("→", DisplayDriver::WIDTH - 12, y + 12);
@@ -1487,10 +1521,14 @@ void UIManager::drawConnect(TFT_eSprite& s) {
     // Card 0: Wi-Fi
     bool wifiSel = (connectSel_ == 0);
     bool wifiOn  = cfg.wifiEnabled;
+    bool apOn    = wifi_.isApSetupActive();
     uint16_t wifiBg = wifiSel ? COL_HIGHLIGHT : COL_CARD_BG;
     s.fillRoundRect(6, 27, DisplayDriver::WIDTH - 12, 48, 6, wifiBg);
     s.setTextDatum(ML_DATUM);
-    if (!wifiOn) {
+    if (apOn) {
+        s.setTextColor(TFT_YELLOW, wifiBg, false);
+        s.drawString("AP: TS-ESP32-S3-Setup", 14, 40);
+    } else if (!wifiOn) {
         s.setTextColor(TFT_CYAN, wifiBg, false);
         s.drawString("Wi-Fi 2.4GHz", 14, 40);
     } else if (wifi_.isConnected()) {
@@ -1505,15 +1543,23 @@ void UIManager::drawConnect(TFT_eSprite& s) {
         s.drawString("Wi-Fi: Đang kết nối...", 14, 40);
     }
 
-    uint16_t wifiPillBg = wifiOn ? COL_GREEN_BG : COL_OFF_BG;
-    uint16_t wifiPillFg = wifiOn ? COL_GREEN_SOFT : COL_MUTED;
+    uint16_t wifiPillBg = apOn ? COL_EDIT_BG : (wifiOn ? COL_GREEN_BG : COL_OFF_BG);
+    uint16_t wifiPillFg = apOn ? TFT_YELLOW  : (wifiOn ? COL_GREEN_SOFT : COL_MUTED);
     s.fillRoundRect(DisplayDriver::WIDTH - 52, 31, 40, 16, 4, wifiPillBg);
     s.setTextDatum(MC_DATUM);
     s.setTextColor(wifiPillFg, wifiPillBg, false);
-    s.drawString(wifiOn ? "BẬT" : "TẮT", DisplayDriver::WIDTH - 32, 39);
+    s.drawString(apOn ? "AP" : (wifiOn ? "BẬT" : "TẮT"), DisplayDriver::WIDTH - 32, 39);
 
     s.setTextDatum(ML_DATUM);
-    if (!wifiOn) {
+    if (apOn) {
+        uint32_t rem = wifi_.apSetupRemainingSec();
+        snprintf(buf, sizeof(buf), "http://%s (%lum%02lus)",
+                 wifi_.apIpString().c_str(),
+                 static_cast<unsigned long>(rem / 60UL),
+                 static_cast<unsigned long>(rem % 60UL));
+        s.setTextColor(TFT_WHITE, wifiBg, false);
+        s.drawString(buf, 14, 60);
+    } else if (!wifiOn) {
         s.setTextColor(COL_MUTED, wifiBg, false);
         s.drawString("Đang tắt · Bấm để bật Wi-Fi", 14, 60);
     } else {
@@ -1555,6 +1601,93 @@ void UIManager::drawConnect(TFT_eSprite& s) {
     } else {
         s.setTextColor(COL_MUTED, bleBg, false);
         s.drawString("Chờ (Standby) · Vào Nhạc để nối", 14, 113);
+    }
+}
+
+void UIManager::drawWifiApSetup(TFT_eSprite& s) {
+    s.fillSprite(COL_BG_DARK);
+    s.fillRect(0, 0, DisplayDriver::WIDTH, 22, COL_BAR_BG);
+    useFont(s, FontSlot::VN16);
+    s.setTextDatum(ML_DATUM);
+    s.setTextColor(COL_ACCENT, COL_BAR_BG, false);
+    s.drawString("Phát Wi-Fi (AP)", 8, 12);
+    useFont(s, FontSlot::VN14);
+    s.setTextDatum(MR_DATUM);
+    s.setTextColor(COL_MUTED, COL_BAR_BG, false);
+    s.drawString("Giữ:Quay lại", DisplayDriver::WIDTH - 6, 12);
+
+    char buf[64];
+    bool apOn = wifi_.isApSetupActive();
+
+    if (!apOn) {
+        const AppSettings& cfg = settings_.get();
+        s.fillRoundRect(6, 27, DisplayDriver::WIDTH - 12, 66, 6, COL_CARD_BG);
+        s.setTextDatum(ML_DATUM);
+
+        s.setTextColor(COL_MUTED, COL_CARD_BG, false);
+        s.drawString("Trạng thái: Đang tắt", 14, 40);
+
+        if (wifi_.isConnected()) {
+            String cur = wifi_.connectedSsid();
+            char ssidBuf[22];
+            truncateUtf8Px(s, cur.c_str(), 125, ssidBuf, sizeof(ssidBuf));
+            snprintf(buf, sizeof(buf), "Đang nối: %s", ssidBuf);
+            s.setTextColor(COL_GREEN_SOFT, COL_CARD_BG, false);
+        } else if (!cfg.wifiEnabled) {
+            snprintf(buf, sizeof(buf), "Wi-Fi hiện tại: Đang tắt");
+            s.setTextColor(COL_MUTED, COL_CARD_BG, false);
+        } else {
+            snprintf(buf, sizeof(buf), "Wi-Fi: Chưa kết nối");
+            s.setTextColor(COL_SUNDAY, COL_CARD_BG, false);
+        }
+        s.drawString(buf, 14, 59);
+
+        s.setTextColor(TFT_YELLOW, COL_CARD_BG, false);
+        s.drawString("Bật AP sẽ tạm ngắt Wi-Fi cũ", 14, 79);
+
+        s.fillRoundRect(6, 99, DisplayDriver::WIDTH - 12, 29, 6, COL_HIGHLIGHT);
+        s.setTextDatum(MC_DATUM);
+        s.setTextColor(TFT_WHITE, COL_HIGHLIGHT, false);
+        s.drawString("Bấm Enter: Bật phát AP (5 phút)", DisplayDriver::WIDTH / 2, 114);
+    } else {
+        uint32_t rem = wifi_.apSetupRemainingSec();
+        uint8_t clients = wifi_.apClientCount();
+
+        s.fillRoundRect(6, 26, DisplayDriver::WIDTH - 12, 72, 6, COL_CARD_BG);
+
+        // Row 1: SSID + countdown pill
+        s.setTextDatum(ML_DATUM);
+        s.setTextColor(TFT_YELLOW, COL_CARD_BG, false);
+        s.drawString("TS-ESP32-S3-Setup", 12, 38);
+
+        snprintf(buf, sizeof(buf), "%lum%02lus",
+                 static_cast<unsigned long>(rem / 60UL),
+                 static_cast<unsigned long>(rem % 60UL));
+        s.fillRoundRect(DisplayDriver::WIDTH - 58, 30, 46, 16, 4, COL_GREEN_BG);
+        s.setTextDatum(MC_DATUM);
+        s.setTextColor(COL_GREEN_SOFT, COL_GREEN_BG, false);
+        s.drawString(buf, DisplayDriver::WIDTH - 35, 38);
+
+        // Row 2: Open network (no password)
+        s.setTextDatum(ML_DATUM);
+        s.setTextColor(COL_MUTED, COL_CARD_BG, false);
+        s.drawString("Mật khẩu: Không có (Mở)", 12, 55);
+
+        // Row 3: Full Web URL / IP
+        snprintf(buf, sizeof(buf), "Web: http://%s", wifi_.apIpString().c_str());
+        s.setTextColor(TFT_CYAN, COL_CARD_BG, false);
+        s.drawString(buf, 12, 71);
+
+        // Row 4: Connected clients count
+        snprintf(buf, sizeof(buf), "Máy nối: %u · Vào Web nạp Wi-Fi", static_cast<unsigned>(clients));
+        s.setTextColor(clients > 0 ? COL_GREEN_SOFT : TFT_WHITE, COL_CARD_BG, false);
+        s.drawString(buf, 12, 87);
+
+        // Bottom toggle button
+        s.fillRoundRect(6, 102, DisplayDriver::WIDTH - 12, 26, 6, COL_EDIT_BG);
+        s.setTextDatum(MC_DATUM);
+        s.setTextColor(TFT_YELLOW, COL_EDIT_BG, false);
+        s.drawString("Bấm Enter: Tắt AP & nối lại Wi-Fi", DisplayDriver::WIDTH / 2, 115);
     }
 }
 

@@ -34,6 +34,7 @@ enum class ScreenId : uint8_t {
     MENU,
     SENSORS,
     CONNECT,
+    WIFI_AP_SETUP,
     SETTINGS,
     CLOCK_SET,
     BATTERY_INFO,
@@ -95,6 +96,7 @@ private:
     void drawMenu(TFT_eSprite& s);
     void drawSensors(TFT_eSprite& s);
     void drawConnect(TFT_eSprite& s);
+    void drawWifiApSetup(TFT_eSprite& s);
     void drawSettings(TFT_eSprite& s);
     void drawClockSet(TFT_eSprite& s);
     void drawBatteryInfo(TFT_eSprite& s);
@@ -109,6 +111,7 @@ private:
     void handleMenuInput(InputEvent ev);
     void handleSensorsInput(InputEvent ev);
     void handleConnectInput(InputEvent ev);
+    void handleWifiApSetupInput(InputEvent ev);
     void handleSettingsInput(InputEvent ev);
     void handleClockSetInput(InputEvent ev);
     void handleBatteryInfoInput(InputEvent ev);
@@ -153,7 +156,7 @@ private:
     // Menu state
     int8_t menuIndex_  = 0;
     int8_t menuScroll_ = 0;
-    static constexpr int8_t MENU_COUNT = 5;
+    static constexpr int8_t MENU_COUNT = 6;
 
     // System & Power screen page (0 = Battery & Sessions, 1 = CPU, RAM & Power)
     int8_t  sysPowerPage_ = 0;

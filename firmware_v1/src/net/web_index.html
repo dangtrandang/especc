@@ -520,6 +520,10 @@ input[type=range]{width:100%;accent-color:var(--ac);cursor:pointer}
         <div class="field"><label>Tên mạng Wi-Fi (SSID 2.4GHz)</label><input id="wSsid" type="text" placeholder="Nhập hoặc chọn từ danh sách quét"></div>
         <div class="field"><label>Mật khẩu Wi-Fi</label><input id="wPass" type="password" placeholder="Nhập mật khẩu Wi-Fi"></div>
         <div class="btns"><button class="btn ok" onclick="saveWifi()">Lưu &amp; Kết nối</button></div>
+        <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--bd)">
+          <div style="font-size:12px;font-weight:600;color:var(--mut);margin-bottom:8px">Wi-Fi đã lưu (<span id="wSavedCnt">0</span>/5) · Tự nối mạng khả dụng</div>
+          <div id="wSavedList"></div>
+        </div>
       </div>
 
       <div class="card">
@@ -861,6 +865,16 @@ async function saveWifi(){
   await post('/api/wifi',{ssid,pass},'Đang lưu & kết nối tới '+ssid+'...');
 }
 
+async function connectSavedWifi(ssid){
+  await post('/api/wifi',{connectSsid:ssid},'Đang chuyển sang '+ssid+'...');
+}
+
+async function deleteSavedWifi(ssid){
+  if(!confirm('Xóa Wi-Fi "'+ssid+'" khỏi danh sách đã lưu?')) return;
+  await post('/api/wifi',{deleteSsid:ssid},'Đã xóa '+ssid);
+  poll();
+}
+
 function onWallFile(inp){
   const f=inp.files[0];
   wallImgObj=null;wallIsGif=false;wallRawFile=null;
@@ -1017,9 +1031,9 @@ async function refresh(){
 
     // Overview KPIs
     const ws=sigInfo(d.wifi.rssi);
-    g('ovWifiSsid').textContent=d.wifi.connected?(d.wifi.ssid||'--'):'Mất kết nối';
-    g('ovWifiSig').textContent=ws.bars;g('ovWifiSig').className='sig '+ws.cls;
-    g('ovWifiSub').textContent=d.wifi.ip+' · '+d.wifi.rssi+' dBm · CH '+d.wifi.channel;
+    g('ovWifiSsid').textContent=d.wifi.apSetup?('AP: '+(d.wifi.apSsid||'TS-ESP32-S3-Setup')):(d.wifi.connected?(d.wifi.ssid||'--'):'Mất kết nối');
+    g('ovWifiSig').textContent=d.wifi.apSetup?'AP':ws.bars;g('ovWifiSig').className='sig '+(d.wifi.apSetup?'w':ws.cls);
+    g('ovWifiSub').textContent=d.wifi.apSetup?(d.wifi.ip+' · Còn '+(d.wifi.apRemSec||0)+'s'):(d.wifi.ip+' · '+d.wifi.rssi+' dBm · CH '+d.wifi.channel);
 
     const haOk=(d.ha.state==='REST OK'||d.ha.state==='OK'||d.ha.state==='WS OK');
     setPill('ovHaPill',haOk?'REST OK':d.ha.state,haOk?'ok':(d.ha.state==='LOAD...'?'warn':'err'));
@@ -1133,14 +1147,29 @@ async function refresh(){
     g('bleMsg').textContent='TX:'+(d.ble.lastTx||'-')+' | RX:'+(d.ble.lastRx||'-');
 
     // Settings tab
-    setPill('wBadge',d.wifi.connected?'Đã kết nối':'Mất kết nối',d.wifi.connected?'ok':'err');
-    g('wCurSsid').textContent=d.wifi.connected?(d.wifi.ssid+' (Kênh '+d.wifi.channel+')'):'Chưa kết nối';
-    g('wCurIp').textContent='IP: '+d.wifi.ip;
-    g('wCurSig').textContent=ws.bars+' '+ws.txt;g('wCurSig').className='sig '+ws.cls;
+    if(d.wifi.apSetup){
+      setPill('wBadge','Chế độ AP','warn');
+      g('wCurSsid').textContent='AP: '+(d.wifi.apSsid||'TS-ESP32-S3-Setup')+' ('+(d.wifi.apRemSec||0)+'s)';
+      g('wCurIp').textContent='Web: http://'+d.wifi.ip;
+      g('wCurSig').textContent='AP';g('wCurSig').className='sig w';
+    }else{
+      setPill('wBadge',d.wifi.connected?'Đã kết nối':'Mất kết nối',d.wifi.connected?'ok':'err');
+      g('wCurSsid').textContent=d.wifi.connected?(d.wifi.ssid+' (Kênh '+d.wifi.channel+')'):'Chưa kết nối';
+      g('wCurIp').textContent='IP: '+d.wifi.ip;
+      g('wCurSig').textContent=ws.bars+' '+ws.txt;g('wCurSig').className='sig '+ws.cls;
+    }
     setPill('setHaTok',d.ha.tokenSet?'Token đã lưu':'Chưa có Token',d.ha.tokenSet?'ok':'warn');
     g('setHaDetail').textContent='Trạng thái: '+(haOk?'REST OK':d.ha.state)+' · '+(d.ha.detail||'--');
     if(document.activeElement!==g('haUrl')&&!g('haUrl').value&&d.ha.url) g('haUrl').value=d.ha.url;
     if(document.activeElement!==g('wSsid')&&!g('wSsid').value&&d.wifi.savedSsid) g('wSsid').value=d.wifi.savedSsid;
+    const saved=d.wifi.saved||[];
+    g('wSavedCnt').textContent=saved.length;
+    g('wSavedList').innerHTML=saved.length?saved.map((s,i)=>{
+      const isCur=d.wifi.connected&&d.wifi.ssid===s;
+      const badge=isCur?' <span class="pill ok" style="padding:2px 7px;font-size:10px">Đang nối</span>':(i===0?' <span class="pill" style="padding:2px 7px;font-size:10px">Ưu tiên</span>':'');
+      const enc=encodeURIComponent(s);
+      return `<div class="w-row" style="cursor:default"><div><div style="font-weight:600">${esc(s)}${badge}</div></div><div style="display:flex;gap:6px">${isCur?'':`<button class="btn sm pri" onclick="connectSavedWifi(decodeURIComponent('${enc}'))">Nối</button>`}<button class="btn sm" onclick="deleteSavedWifi(decodeURIComponent('${enc}'))">Xóa</button></div></div>`;
+    }).join(''):'<div class="mut">Chưa có mạng Wi-Fi nào được lưu.</div>';
   }catch(e){
     setPill('topBadge','Mất kết nối','err');
   }
